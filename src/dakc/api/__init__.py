@@ -141,6 +141,11 @@ def create_app(root: Path) -> FastAPI:
     def linked_from(path: str, kb: KB):
         return kb.linked_from(path)
 
+    @app.get("/labels")
+    def labels(kb: KB, kind: str | None = None, relation: str | None = None, entity: str | None = None,
+               limit: int = Query(200, ge=1)):
+        return kb.labels(kind=kind, relation=relation, entity=entity).to_dict(limit)
+
     @app.get("/duplicates")
     def duplicates(kb: KB, limit: int = Query(100, ge=1)):
         return [p.to_dict() for p in kb.duplicates(limit)]

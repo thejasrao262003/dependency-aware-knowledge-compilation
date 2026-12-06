@@ -45,6 +45,7 @@ from dakc.conflicts import index_rows, judge, rule_status, status_rules
 from dakc.conflicts import verifier as cverify
 from dakc.conflicts.verifier import Settings as VerifierSettings
 from dakc import links as dlinks
+from dakc import labels as dlabels
 from dakc.claims import ExtractedClaim, match_revisions, plan_reuse, segment, sentence_key, split_sentences
 from dakc.hashing import claim_id, entity_key, h, h_obj, normalize_claim, normalize_text, slugify
 from dakc.ingestion import FileInfo, ScanResult, SourceRecord, new_source_id
@@ -252,6 +253,7 @@ class Compiler:
         conflicts_accepted: set[str] | None = None,
         conflict_verifier: VerifierSettings | None = None,
         parse_options: ParseOptions | None = None,
+        labeller: dlabels.RulesLabeller | dlabels.LLMLabeller | None = None,
     ):
         if strategy not in STRATEGIES:
             raise ValueError(f"strategy must be one of {STRATEGIES}")
@@ -280,6 +282,10 @@ class Compiler:
         self.conflicts_fp = conflicts_fingerprint(self.conflict_rules, self.alias_map)
         self.conflicts_accepted = set(conflicts_accepted or ())  # reporting only: findings are stored either way
         self.verifier_settings = conflict_verifier  # None: the verifier is off (RFC 0002, phase 2)
+        # [labels]: None when off. What a page shows of the labels (its sections) depends on the
+        # labeller and the sections configured; a change re-checks every page.
+        self.labeller = labeller
+        self.labels_fp = h_obj([labeller.fingerprint, labeller.settings.sections]) if labeller is not None else ""
 
     # ================================================================== run
     def run(self) -> tuple[BuildReport, KBState | None]:
@@ -760,6 +766,15 @@ class Compiler:
         if drifted:
             report.notes.append(f"{len(drifted)} page(s) were written by a different page writer: regenerated")
             candidates |= drifted
+        # Labels ([labels]): claims labelled in this build re-render the pages that list them; a
+        # changed labeller or set of sections re-checks every page.
+        label_of, freshly_labelled = self._labels(report, claims)
+        labels_meta_changed = (self.store.get_meta("labels_fp") or "") != self.labels_fp
+        if labels_meta_changed and has_history:
+            candidates |= set(entities)
+        for cid in freshly_labelled:
+            if cid in claims:
+                candidates |= self._entity_ids(claims[cid])
 
         W = P.writer
         # Pages with up to PAGE_FLAT claims are written in one call (unchanged since v0.1).
@@ -864,9 +879,10 @@ class Compiler:
             topic_votes: Counter[str] = Counter(topic_of(p) for paths in citations for p in paths)
             topic = sorted(topic_votes.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
             history_texts = [claims[c].text for c in history]
+            sections = self._label_sections(current, claims, label_of)
             render_sig = h_obj([gen_sig, versions.RENDER, self.provenance, related, citations,
-                                list(zip(history, history_texts))])
-            rendered = self._render_page(ent.name, display, related, citations, history_texts)
+                                list(zip(history, history_texts))] + ([sections] if sections else []))
+            rendered = self._render_page(ent.name, display, related, citations, history_texts, sections)
             page = PageArt(
                 pid, ent.id, ent.name, body, lead, rendered, tuple(shown),
                 tuple(sorted(set(rels_by_entity.get(ent.id, ())) & rels.keys())), topic, gen_sig, render_sig, W.fingerprint,
@@ -1028,6 +1044,8 @@ class Compiler:
 
         # ---------------------------------------------------------- changeset
         cs = ChangeSet()
+        if labels_meta_changed:
+            cs.meta["labels_fp"] = self.labels_fp
         for sid in sorted(set(old.sources) | set(sources)):
             before, after = old.sources.get(sid), sources.get(sid)
             if after is None:
@@ -1496,12 +1514,94 @@ class Compiler:
                 out.append((min(paths), i, c))
         return [c for _, _, c in sorted(out)]
 
+    def _labels(self, report: BuildReport, claims: dict[str, ClaimArt]) -> tuple[Callable[[str], dlabels.Label], set[str]]:
+        """The label of each claim ([labels]), and the claims the model labelled in this build.
+
+        With the model, every claim without a cached label is labelled (at most ``max_calls``
+        calls per build; the rest at the next build), and each label is cached as it arrives,
+        by the claim, its entities and the labeller's fingerprint. A claim the model has not
+        labelled, because of the limit or a failed call, is labelled by the patterns."""
+        L = self.labeller
+        if L is None:
+            empty = dlabels.Label()
+            return (lambda c: empty), set()
+        rules = L if isinstance(L, dlabels.RulesLabeller) else dlabels.RulesLabeller(L.settings)
+        memo: dict[str, dlabels.Label] = {}
+        fresh: set[str] = set()
+        if isinstance(L, dlabels.LLMLabeller):
+            keys = {c: dlabels.cache_key(L.fingerprint, c, claims[c].mentions) for c in claims}
+            cached = self.store.cache_get_many(keys.values())
+            memo = {c: dlabels.Label.from_json(cached[k]) for c, k in keys.items() if k in cached}
+            todo = sorted(c for c in claims if c not in memo)
+            size = L.settings.batch
+            batches = [todo[i:i + size] for i in range(0, len(todo), size)]
+            limit = L.settings.max_calls
+            left = sum(len(b) for b in batches[limit:]) if limit else 0
+            batches = batches[:limit] if limit else batches
+            failed, error = 0, ""
+            if self.dry_run:
+                report.exact = False
+                report.planned_llm_calls["label"] = len(batches)
+            else:
+                pending: list[tuple[str, Any]] = []
+                try:
+                    for batch, res in self._map(lambda b: L.label([(claims[c].text, claims[c].mentions) for c in b]),
+                                                batches, True, "label"):
+                        if res.calls:
+                            report.usage.add("label", llm=True, input_tokens=res.input_tokens,
+                                             output_tokens=res.output_tokens, calls=res.calls)
+                        error = error or res.error
+                        for c, lab in zip(batch, res.labels):
+                            if lab is None:
+                                failed += 1
+                                continue
+                            memo[c] = lab
+                            fresh.add(c)
+                            pending.append((keys[c], lab.to_json()))
+                finally:
+                    if pending:
+                        self.store.cache_put_many(pending, L.fingerprint)
+                report.counts["claims_labelled"] = len(fresh)
+            report.counts["claims_label_pending"] = left + failed
+            if left:
+                report.notes.append(f"labels: {left} claim(s) left for the next compile ([labels] max_calls = {limit}); "
+                                    "until then the patterns label them")
+            if failed:
+                report.notes.append(f"labels: a model call failed for {failed} claim(s) ({error}); the patterns label "
+                                    "them until the next compile asks again")
+
+        def label_of(cid: str) -> dlabels.Label:
+            lab = memo.get(cid)
+            if lab is None:
+                lab = memo[cid] = rules.label_one(claims[cid].text, claims[cid].mentions)
+            return lab
+
+        return label_of, fresh
+
+    def _label_sections(self, current: list[str], claims: dict[str, ClaimArt],
+                        label_of: Callable[[str], dlabels.Label]) -> list[tuple[str, list[tuple[int, str]]]]:
+        """Sections listing a page's claims of the kinds [labels] puts on pages: (heading,
+        [(citation number, claim text)]). Empty without labels, so such pages render as before."""
+        if self.labeller is None:
+            return []
+        out = []
+        for kind, heading in self.labeller.settings.sections:
+            items = [(i + 1, claims[c].text) for i, c in enumerate(current) if kind in label_of(c).kinds]
+            if items:
+                out.append((heading, items))
+        return out
+
     @staticmethod
     def _render_page(name: str, body: str, related: list[list[str]], citations: list[list[str]],
-                     history: Sequence[str] = ()) -> str:
+                     history: Sequence[str] = (), sections: Sequence[tuple[str, list[tuple[int, str]]]] = ()) -> str:
         """``citations`` covers the current claims, then the ``history`` ones, whose texts are
-        listed under History with the numbers that follow the current claims'."""
+        listed under History with the numbers that follow the current claims'. ``sections``
+        list current claims by label kind, with their citation numbers."""
         parts = [f"# {name}", "", body.strip(), ""]
+        for heading, items in sections:
+            parts += [f"## {heading}", ""]
+            parts += [f"- {text} [^C{n}]" for n, text in items]
+            parts.append("")
         if history:
             first = len(citations) - len(history) + 1
             parts += ["## History", ""]

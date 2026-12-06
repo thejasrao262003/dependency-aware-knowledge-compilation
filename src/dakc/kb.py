@@ -45,7 +45,7 @@ from dakc.errors import (
     WorkspaceNotFound,
 )
 from dakc.graph import build_graph, downstream, export, resolve_id, stats, titles, upstream
-from dakc.hashing import h
+from dakc.hashing import entity_key, h
 from dakc.parsing import OCRError, ParseError, parse_bytes
 from dakc.provenance import Explanation, changed_sources, explain, stale_artifacts
 from dakc.provenance.trace import ClaimTrace, PageTrace, trace_claim, trace_page
@@ -278,6 +278,36 @@ class DuplicatePair:
 
 
 @dataclass
+class LabelledClaim:
+    id: str
+    text: str
+    kinds: list[str]
+    relations: list[list[str]]  # [from, relation, to], entity names after [aliases]
+    by: str  # "model" | "rules"
+    sources: list[str]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class Labels:
+    """Claims by label ([labels]): counts over every claim, and the claims that match."""
+
+    mode: str  # "off" | "llm" | "rules"
+    kinds: dict[str, int]
+    relations: dict[str, int]
+    by_model: int
+    by_rules: int
+    claims: list[LabelledClaim]
+
+    def to_dict(self, limit: int | None = None) -> dict[str, Any]:
+        return {"mode": self.mode, "kinds": self.kinds, "relations": self.relations, "by_model": self.by_model,
+                "by_rules": self.by_rules, "total": len(self.claims),
+                "claims": [c.to_dict() for c in self.claims[:limit]]}
+
+
+@dataclass
 class VerifyReport:
     ok: bool
     checks: dict[str, bool]
@@ -486,7 +516,24 @@ class KnowledgeBase:
             fault=FaultInjector(fault), exclude=ws.excluded, acquire_lock=False, provenance=ws.config.provenance,
             conflict_rules=ws.config.conflict_rules, conflicts_accepted=set(ws.config.accepted_conflicts),
             conflict_verifier=ws.config.conflict_verifier, parse_options=ws.parse_options,
+            labeller=self._labeller(provider),
         )
+
+    def _labeller(self, provider: str | None = None):
+        """The labeller [labels] asks for, or None when labels are off."""
+        settings = self.workspace.config.label_settings
+        if settings is None:
+            return None
+        from dakc.labels import make_labeller
+        from dakc.providers import ALIASES
+
+        name = provider or self.workspace.config.provider
+        try:
+            mode = settings.resolve(ALIASES.get(name, name))
+        except ValueError as exc:
+            raise InvalidArgument(f"{CONFIG_NAME}: {exc}") from exc
+        client = getattr(self.provider(provider).extractor, "client", None) if mode == "llm" else None
+        return make_labeller(settings, ALIASES.get(name, name), client)
 
     # ------------------------------------------------------------- inspection
     def check(self, root: str | Path | None = None) -> SourceChanges:
@@ -968,6 +1015,63 @@ class KnowledgeBase:
         pairs = duplicate_candidates(list(texts.items()))
         return [DuplicatePair(a, b, texts[a], texts[b]) for a, b in pairs[:limit]]
 
+    def labels(self, *, kind: str | None = None, relation: str | None = None, entity: str | None = None) -> Labels:
+        """Claims by label ([labels]). With the model, a claim it has not labelled yet (a new
+        claim before the next compile, or one left by ``max_calls``) is labelled by the
+        patterns, and says so (``by``). Filters combine: ``kind``, ``relation``, and
+        ``entity`` (a claim naming it, after [aliases])."""
+        from dakc.labels import Label, LLMLabeller, RulesLabeller, cache_key
+
+        labeller = self._labeller()
+        if labeller is None:
+            return Labels("off", {}, {}, 0, 0, [])
+        settings = labeller.settings
+        for name, known in ((kind, [k.name for k in settings.kinds]), (relation, [r.name for r in settings.relations])):
+            if name is not None and name not in known:
+                raise InvalidArgument(f"no such label {name!r}; [labels] defines {', '.join(known) or 'none'}")
+        rules = labeller if isinstance(labeller, RulesLabeller) else RulesLabeller(settings)
+        conn = self.store.conn
+        source_of = {pid: sid for pid, sid in conn.execute(
+            "SELECT id, json_extract(payload, '$.source_id') FROM artifacts WHERE kind='passage' AND to_build IS NULL")}
+        path_of = {sid: path for sid, path in conn.execute("SELECT id, path FROM sources WHERE to_build IS NULL")}
+        rows = []
+        for cid, payload in conn.execute("SELECT id, payload FROM artifacts WHERE kind='claim' AND to_build IS NULL ORDER BY id"):
+            supports = json.loads(payload)["supports"]
+            if supports:
+                rows.append((cid, min(s[1] for s in supports), tuple(sorted({m for s in supports for m in s[2]})),
+                             sorted({path_of.get(source_of.get(s[0], ""), "") for s in supports} - {""})))
+        cached: dict[str, Any] = {}
+        if isinstance(labeller, LLMLabeller):
+            keys = {cid: cache_key(labeller.fingerprint, cid, ms) for cid, _, ms, _ in rows}
+            got = self.store.cache_get_many(keys.values())
+            cached = {cid: got[k] for cid, k in keys.items() if k in got}
+        aliases = self.workspace.config.alias_map
+
+        def canon(name: str) -> str:
+            return aliases.get(entity_key(name), name)
+
+        want = entity_key(canon(entity)) if entity else None
+        kinds: Counter[str] = Counter()
+        rels: Counter[str] = Counter()
+        by_model = 0
+        out: list[LabelledClaim] = []
+        for cid, text, mentions, paths in rows:
+            lab = Label.from_json(cached[cid]) if cid in cached else rules.label_one(text, mentions)
+            by_model += lab.by == "model"
+            kinds.update(lab.kinds)
+            rels.update(r[1] for r in lab.relations)
+            if kind and kind not in lab.kinds or relation and relation not in {r[1] for r in lab.relations}:
+                continue
+            if want and want not in {entity_key(canon(m)) for m in mentions}:
+                continue
+            if not (kind or relation or entity) and not (lab.kinds or lab.relations):
+                continue
+            out.append(LabelledClaim(cid, text, list(lab.kinds), [[canon(a), r, canon(b)] for a, r, b in lab.relations],
+                                     lab.by, paths))
+        return Labels("llm" if isinstance(labeller, LLMLabeller) else "rules",
+                      {k.name: kinds.get(k.name, 0) for k in settings.kinds},
+                      {r.name: rels.get(r.name, 0) for r in settings.relations}, by_model, len(rows) - by_model, out)
+
     def alias_suggestions(self) -> list[Any]:
         """Groups of entity names that likely mean the same thing ("Section 377", "Section 377
         IPC"), as ``dakc.claims.aliases.AliasGroup``. Advisory: nothing is merged until the
@@ -997,7 +1101,7 @@ class KnowledgeBase:
             ws = self.workspace
             equal, detail = verify_against_full(self.store, ws.source_set(), bundle, ws.config.alias_map, ws.excluded,
                                                 ws.config.provenance, ws.config.fingerprint, ws.config.conflict_rules,
-                                                parse_options=ws.parse_options)
+                                                parse_options=ws.parse_options, labeller=self._labeller())
             out.equal_to_full_rebuild = equal
             out.full_rebuild_diff = detail
             out.ok = out.ok and equal

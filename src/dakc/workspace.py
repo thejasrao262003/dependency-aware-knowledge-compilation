@@ -31,6 +31,18 @@ class Config:
     parsing: dict[str, Any] = field(default_factory=dict)  # [parsing]: how PDFs are read, OCR (dakc.parsing.pdf)
     check: dict[str, Any] = field(default_factory=dict)  # [check]: the claim check (dakc.providers.check); off when absent
     legal: dict[str, Any] = field(default_factory=dict)  # [legal]: how the hearing desk reads statements (dakc.legal_readings)
+    labels: dict[str, Any] = field(default_factory=dict)  # [labels]: kinds and relations of claims (dakc.labels)
+
+    @property
+    def label_settings(self):
+        """``[labels]`` as :class:`dakc.labels.Settings`, or None when off."""
+        from dakc.errors import InvalidArgument
+        from dakc.labels import Settings
+
+        try:
+            return Settings.from_config(self.labels)
+        except (TypeError, ValueError) as exc:
+            raise InvalidArgument(f"{CONFIG_NAME}: {exc}") from exc
 
     @property
     def conflict_rules(self) -> list:
@@ -120,6 +132,19 @@ class Config:
             "# threshold = 0.5",
             '# device = "auto"                      # auto | cpu | mps (Apple silicon) | cuda',
             "",
+            "# Label claims with kinds and relations that matter for your documents: a preset (code, legal,",
+            "# policy, research, decisions) and/or your own. With an LLM provider the model labels each claim",
+            "# once (cached; `dakc compile --dry-run` counts the calls); otherwise the patterns do. Kinds with a",
+            "# section are listed on pages; `dakc labels` lists them all.",
+            "# [labels]",
+            '# preset = "code"                      # default, requirement, deprecation, warning, limitation; replaced by, requires, part of',
+            '# mode = "auto"                        # auto: the model with an LLM provider | llm | rules | off',
+            "# [[labels.kinds]]",
+            '# name = "breaking change"',
+            '# description = "A change that breaks existing code or configuration."',
+            "# patterns = ['\\bbreaking change\\b']          # regular expressions: the rules without a model",
+            '# section = "Breaking changes"         # list these claims on their pages',
+            "",
             "# The hearing desk (`dakc serve`, /legal) reads each statement's kind (holding, submission, ...),",
             "# speaker and treatment of cases. With an LLM provider it asks the model, once per statement",
             "# (cached in .dakc/legal-readings.db; `dakc legal --dry-run` counts the calls); otherwise, or",
@@ -202,6 +227,7 @@ class Workspace:
             parsing=dict(data.get("parsing", {})),
             check=dict(data.get("check", {})),
             legal=dict(data.get("legal", {})),
+            labels=dict(data.get("labels", {})),
         )
         return cls(root, cfg)
 

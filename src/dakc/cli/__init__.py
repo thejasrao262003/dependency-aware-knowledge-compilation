@@ -400,6 +400,42 @@ def aliases(
 
 
 @app.command()
+def labels(
+    workspace: WS = Path("."),
+    kind: Annotated[Optional[str], typer.Option("--kind", "-k", help="Only claims of this kind, e.g. deprecation.")] = None,
+    relation: Annotated[Optional[str], typer.Option("--relation", "-r", help="Only claims with this relation, e.g. 'replaced by'.")] = None,
+    entity: Annotated[Optional[str], typer.Option("--entity", "-e", help="Only claims that name this entity.")] = None,
+    limit: Annotated[int, typer.Option(help="Max claims listed.")] = 50,
+    as_json: JSON = False,
+) -> None:
+    """Claims by label: the kinds and relations [labels] defines (a preset or your own)."""
+    with _open(workspace) as kb:
+        res = kb.labels(kind=kind, relation=relation, entity=entity)
+    if as_json:
+        _emit_json(res.to_dict(limit))
+        return
+    if res.mode == "off":
+        console.print("Labels are off: add a \\[labels] table to dakc.toml (for example preset = \"code\").")
+        return
+    by = "the model" if res.mode == "llm" else "patterns"
+    console.print(f"Labelled by {by}" + (f" ({res.by_model} by the model, {res.by_rules} by patterns until the next compile)"
+                                         if res.mode == "llm" and res.by_rules else "") + ".")
+    console.print("Kinds:     " + escape(", ".join(f"{k} {n}" for k, n in res.kinds.items()) or "-"))
+    if res.relations:
+        console.print("Relations: " + escape(", ".join(f"{k} {n}" for k, n in res.relations.items())))
+    if not (kind or relation or entity):
+        console.print("\n`dakc labels --kind NAME` (or --relation, --entity) lists the claims.")
+        return
+    console.print(f"\n{len(res.claims)} claim(s):")
+    for c in res.claims[:limit]:
+        tags = ", ".join(c.kinds + [f"{a} {r} {b}" for a, r, b in c.relations])
+        console.print(f"  - {escape(c.text)}  [dim]{escape(tags)} · {escape(', '.join(c.sources))}"
+                      + (" · by patterns" if res.mode == "llm" and c.by == "rules" else "") + "[/dim]")
+    if len(res.claims) > limit:
+        console.print(f"  … {len(res.claims) - limit} more")
+
+
+@app.command()
 def conflicts(
     conflict: Annotated[Optional[str], typer.Argument(help="Show one finding in full: its id (cfl:…) or a unique prefix.")] = None,
     workspace: WS = Path("."),

@@ -59,6 +59,11 @@ def render(report: BuildReport) -> str:
                   else f"{c.get('conflict_pairs_checked', 0)} pair(s) judged")
         lines.append(f"Conflict verifier:          {judged}, {c.get('possible_conflicts_open', 0)} possible conflict(s) open"
                      + (f", {c['conflict_pairs_unchecked']} pair(s) left for the next compile" if c.get("conflict_pairs_unchecked") else ""))
+    if "claims_label_pending" in c:  # [labels] with the model
+        done = (f"{report.planned_llm_calls.get('label', 0)} call(s) planned" if report.dry_run
+                else f"{c.get('claims_labelled', 0)} claim(s) labelled by the model")
+        lines.append(f"Labels:                     {done}"
+                     + (f", {c['claims_label_pending']} left for the next compile" if c.get("claims_label_pending") else ""))
     lines += [
         "",
         "Planned Operations:" if report.dry_run else "Operations:",

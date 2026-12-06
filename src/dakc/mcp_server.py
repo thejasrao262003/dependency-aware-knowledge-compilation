@@ -54,7 +54,9 @@ conflicts lists statements in different documents that cannot both be true (with
 each); mention an open conflict when your answer relies on one of its claims. DAKC never picks a side.
 links lists links between documents that point at a missing document or heading, with the fix when DAKC saw \
 the rename; links(path, to=true) lists every document linking to path: check it before renaming a document \
-or a heading."""
+or a heading.
+labels lists claims by kind (what is deprecated, the defaults, the holdings, ...) and relations between \
+entities ("replaced by"), when the workspace defines [labels]; labels() alone shows which exist."""
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 STALE_NOTE = ("an upper bound: everything downstream of a changed document. Many of these may not change at all (an edit that touches no extracted fact changes nothing); compile() without apply previews exactly what would be rebuilt")
@@ -266,6 +268,21 @@ def create_server(workspace: str | Path = ".", *, read_only: bool = False, max_l
         """Artifacts created, updated or deleted between two builds."""
         with session() as kb:
             return kb.diff(a, b).to_dict(limit=limit)
+
+    @server.tool(annotations=READ_ONLY)
+    def labels(
+        kind: Annotated[str | None, Field(description="Only claims of this kind (e.g. deprecation, default, holding).")] = None,
+        relation: Annotated[str | None, Field(description="Only claims with this relation between two entities (e.g. 'replaced by').")] = None,
+        entity: Annotated[str | None, Field(description="Only claims that name this entity.")] = None,
+        limit: Limit = 30,
+    ) -> dict[str, Any]:
+        """Claims by label: the kinds of statement and the relations between entities that the
+        workspace's [labels] defines (a preset such as code, legal or policy, or its own). Use it
+        for questions like "what is deprecated", "what are the defaults of X", "what replaces Y".
+        Without filters: the counts per kind and relation. 'by' says whether the model or the
+        patterns labelled a claim. Cite the sources listed with each claim."""
+        with session() as kb:
+            return kb.labels(kind=kind, relation=relation, entity=entity).to_dict(limit)
 
     @server.tool(annotations=READ_ONLY)
     def duplicates(limit: Limit = 20) -> dict[str, Any]:

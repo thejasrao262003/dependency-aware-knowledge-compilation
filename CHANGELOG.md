@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- **Labels for any knowledge base.** `[labels]` in `dakc.toml` names kinds of claims (a
+  default, a deprecation, an obligation, a finding) and relations between entities
+  ("replaced by", "supersedes"). Presets: `code`, `legal`, `policy`, `research`,
+  `decisions`, or your own kinds and relations with descriptions and optional patterns.
+  - With an LLM provider, `dakc compile` labels each claim once, in batches, and caches
+    the result; a rebuild makes no calls. `max_calls` bounds a compile, `--dry-run` counts
+    the calls, and claims not labelled yet fall back to the patterns.
+  - Kinds with a `section` are listed on entity pages.
+  - `dakc labels`, `GET /labels` and the MCP `labels` tool filter claims by kind,
+    relation and entity.
+  - Off unless configured: existing workspaces build exactly as before.
+
 ### Fixed
 
 - **Square brackets print as written in the CLI.** Text from documents, paths and error

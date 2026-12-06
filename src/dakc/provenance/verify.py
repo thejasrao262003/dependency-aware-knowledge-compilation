@@ -120,10 +120,11 @@ def verify_store(store: Store, output_root: Path | None = None, state_dir: Path 
 
 def verify_against_full(store: Store, source_root: Path | SourceSet, provider, aliases: dict[str, str], exclude: tuple[Path, ...] = (),
                         provenance: str = "report", config_fingerprint: str = "",
-                        conflict_rules: list | None = None, parse_options=None) -> tuple[bool, dict]:
+                        conflict_rules: list | None = None, parse_options=None, labeller=None) -> tuple[bool, dict]:
     """Rebuild from scratch into a temporary store and compare canonical states. ``conflict_rules``
     are the workspace's ``[[conflicts.scope]]`` rules: the status they declare decides which
-    claims pages list under History, so the reference build must read them too."""
+    claims pages list under History, so the reference build must read them too. ``labeller``
+    ([labels]) decides the label sections of pages, likewise."""
     from dakc.compiler import Compiler
 
     with tempfile.TemporaryDirectory(prefix="dakc-verify-") as tmp:
@@ -131,7 +132,7 @@ def verify_against_full(store: Store, source_root: Path | SourceSet, provider, a
         try:
             Compiler(ref_store, provider, source_root, aliases=aliases, strategy="full", exclude=exclude,
                      provenance=provenance, config_fingerprint=config_fingerprint, conflict_rules=conflict_rules,
-                     parse_options=parse_options).run()
+                     parse_options=parse_options, labeller=labeller).run()
             ref, cand = canonical_state(ref_store), canonical_state(store)
         finally:
             ref_store.close()

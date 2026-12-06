@@ -176,8 +176,9 @@ free heuristic extractor, so its page and summary counts are labelled an
 | `dakc builds` / `dakc diff A [B]` | Audit log; artifact-level diff between builds |
 | `dakc rollback [--to N]` | Restore an earlier committed build (later builds' artifact versions are discarded; their records stay in `builds`) |
 | `dakc verify [--against-full]` | Invariant and provenance checks, citation coverage, equality with a full rebuild |
-| `dakc serve` | Local web UI and read-only REST API (`/status /check /plan /graph /artifacts /artifacts/{id}[/content\|/trace\|/downstream] /builds /diff /duplicates /conflicts`) |
+| `dakc serve` | Local web UI and read-only REST API (`/status /check /plan /graph /artifacts /artifacts/{id}[/content\|/trace\|/downstream] /builds /diff /duplicates /conflicts /labels`) |
 | `dakc mcp [--read-only]` | MCP server for AI agents ([below](#mcp-server-for-ai-agents)) |
+| `dakc labels [-k KIND] [-r RELATION] [-e ENTITY]` | Claims by kind (a default, a deprecation, a holding...) and relations between entities ([below](#labels-kinds-of-claims-and-relations)) |
 | `dakc legal [--dry-run]` | Have the model read the hearing desk's statements: kind, speaker, treatment of cases ([below](#hearing-desk-for-court-judgments)) |
 | `dakc watch` | Recompile incrementally on file changes |
 | `dakc review --base REF` | Knowledge diff against a git ref: facts added and retracted, pages affected, LLM calls and cost; never calls a model |
@@ -253,7 +254,7 @@ Other clients take the usual JSON configuration:
 
 | Tools | Kind |
 |---|---|
-| `status`, `check_sources`, `list_artifacts`, `read_artifact`, `explain`, `trace`, `downstream`, `graph_stats`, `builds`, `diff_builds`, `duplicates`, `verify` | read-only |
+| `status`, `check_sources`, `list_artifacts`, `read_artifact`, `explain`, `trace`, `downstream`, `graph_stats`, `builds`, `diff_builds`, `duplicates`, `verify`, `conflicts`, `links`, `labels` | read-only |
 | `compile` | previews by default; builds only with `apply=true` |
 | `rollback` | needs an explicit build id; marked destructive |
 
@@ -305,6 +306,54 @@ is no build step and no CDN, and it works offline. Like the REST API, it only
 listens on this machine. To see it on FastAPI's docs, run
 `python examples/fastapi-docs/ui_demo.py`, then
 `dakc serve -w examples/fastapi-docs/.work/ui-demo-kb`.
+
+## Labels: kinds of claims and relations
+
+A claim can also be labelled by what kind of statement it is (a default, a requirement,
+a deprecation, a holding, an obligation) and by the relations it states between the
+entities it names ("Reload replaced by Watchfiles"). You choose the labels in `dakc.toml`,
+from a preset, your own, or both:
+
+```toml
+[labels]
+preset = "code"        # code | legal | policy | research | decisions
+# mode = "auto"        # auto: the model with an LLM provider, patterns otherwise | llm | rules | off
+# batch = 25           # claims per model call
+# max_calls = 0        # model calls per compile; 0: no limit
+
+[[labels.kinds]]
+name = "breaking change"
+description = "A change that breaks code written against an earlier release."
+patterns = ['\bbreaking change\b']   # used when the model is not
+section = "Breaking changes"            # list these claims on their entities' pages
+
+[[labels.relations]]
+name = "requires"
+description = "One component needs another to work."
+```
+
+| Preset | Kinds | Relations |
+|---|---|---|
+| `code` | default, requirement, deprecation, warning, limitation | replaced by, requires, part of |
+| `legal` | holding, observation, submission, view | overruled, reversed, distinguished, relied on |
+| `policy` | obligation, prohibition, permission, definition | amends, supersedes, applies to |
+| `research` | finding, hypothesis, method, limitation | supports, contradicts, extends |
+| `decisions` | decision, action item, open question | reverses, depends on |
+
+A kind or relation with the same name as a preset's replaces it. With an LLM provider,
+`dakc compile` labels each claim once and caches the answer with the extraction cache, so
+a rebuild pays nothing and a new or changed claim costs a share of one call. `--dry-run`
+counts the calls. Claims the model has not labelled yet (a `max_calls` limit, a failed
+call) are labelled by the patterns, and the next compile tries again. With the heuristic
+provider, or `mode = "rules"`, only the patterns are used. Changing a description changes
+the prompt, so every claim is labelled again; changing only a section heading re-renders
+the pages without a model call.
+
+Kinds with a `section` get a list on each entity page, under the page text and above
+History. `dakc labels`, `GET /labels` and the MCP `labels` tool filter claims by kind,
+relation and entity, and say whether each label came from the model or the patterns.
+Labels are inferences, like the claims themselves; the citation leads to the source
+sentence.
 
 ## Hearing desk for court judgments
 

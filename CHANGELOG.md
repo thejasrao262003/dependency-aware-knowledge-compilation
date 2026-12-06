@@ -11,6 +11,8 @@
   - With an LLM provider, `dakc compile` labels each claim once, in batches, and caches
     the result; a rebuild makes no calls. `max_calls` bounds a compile, `--dry-run` counts
     the calls, and claims not labelled yet fall back to the patterns.
+  - `provider` labels with another provider than the one extracting, for example the
+    model labelling claims the heuristic provider extracted.
   - Kinds with a `section` are listed on entity pages.
   - `dakc labels`, `GET /labels` and the MCP `labels` tool filter claims by kind,
     relation and entity.

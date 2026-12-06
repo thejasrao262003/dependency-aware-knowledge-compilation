@@ -139,6 +139,7 @@ class Config:
             "# [labels]",
             '# preset = "code"                      # default, requirement, deprecation, warning, limitation; replaced by, requires, part of',
             '# mode = "auto"                        # auto: the model with an LLM provider | llm | rules | off',
+            '# provider = "claude-code"             # another provider for labelling, e.g. with the heuristic extracting',
             "# [[labels.kinds]]",
             '# name = "breaking change"',
             '# description = "A change that breaks existing code or configuration."',

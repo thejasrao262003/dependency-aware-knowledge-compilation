@@ -150,6 +150,7 @@ class Settings:
     batch: int = 25
     max_calls: int = 0
     preset: str = ""
+    provider: str = ""  # another provider for labelling; "" means the workspace's
 
     @classmethod
     def from_config(cls, table: dict[str, Any] | None) -> Settings | None:
@@ -177,7 +178,8 @@ class Settings:
         batch, max_calls = int(table.get("batch", 25)), int(table.get("max_calls", 0))
         if batch < 1 or max_calls < 0:
             raise ValueError("[labels] batch must be at least 1 and max_calls at least 0")
-        return cls(mode, tuple(kinds.values()), tuple(relations.values()), batch, max_calls, preset)
+        provider = str(table.get("provider", "") or "")
+        return cls(mode, tuple(kinds.values()), tuple(relations.values()), batch, max_calls, preset, provider)
 
     def resolve(self, provider: str) -> str:
         """"llm" or "rules" for a workspace whose provider is ``provider``."""

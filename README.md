@@ -318,6 +318,7 @@ from a preset, your own, or both:
 [labels]
 preset = "code"        # code | legal | policy | research | decisions
 # mode = "auto"        # auto: the model with an LLM provider, patterns otherwise | llm | rules | off
+# provider = "claude-code"   # another provider for labelling; [provider.<name>] options apply
 # batch = 25           # claims per model call
 # max_calls = 0        # model calls per compile; 0: no limit
 
@@ -345,7 +346,9 @@ A kind or relation with the same name as a preset's replaces it. With an LLM pro
 a rebuild pays nothing and a new or changed claim costs a share of one call. `--dry-run`
 counts the calls. Claims the model has not labelled yet (a `max_calls` limit, a failed
 call) are labelled by the patterns, and the next compile tries again. With the heuristic
-provider, or `mode = "rules"`, only the patterns are used. Changing a description changes
+provider, or `mode = "rules"`, only the patterns are used, unless `provider` names an
+LLM provider for labelling alone: then claims are extracted without a model and only the
+labels are paid for. Changing a description changes
 the prompt, so every claim is labelled again; changing only a section heading re-renders
 the pages without a model call.
 

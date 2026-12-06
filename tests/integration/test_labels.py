@@ -260,6 +260,17 @@ def test_llm_mode_needs_an_llm_provider(tmp_path):
             kb.compile()
 
 
+def test_another_provider_labels_what_the_heuristic_extracted(tmp_path):
+    with ws(tmp_path, provider="heuristic", labels='preset = "code"\nprovider = "custom"') as kb:
+        rep = kb.compile()
+        assert CALLS == ["label"] and rep.counts["claims_labelled"] >= 1  # no extraction or page calls
+        res = kb.labels()
+        assert res.mode == "llm" and res.by_model >= 1 and res.by_rules == 0
+        CALLS.clear()
+        assert kb.compile().status == "noop" and CALLS == []
+        assert kb.verify(against_full=True, allow_cost=True).equal_to_full_rebuild
+
+
 # ---------------------------------------------------------------- CLI, REST, MCP
 
 

@@ -527,13 +527,23 @@ class KnowledgeBase:
         from dakc.labels import make_labeller
         from dakc.providers import ALIASES
 
-        name = provider or self.workspace.config.provider
+        name = settings.provider or provider or self.workspace.config.provider
+        name = ALIASES.get(name, name)
         try:
-            mode = settings.resolve(ALIASES.get(name, name))
+            mode = settings.resolve(name)
         except ValueError as exc:
             raise InvalidArgument(f"{CONFIG_NAME}: {exc}") from exc
-        client = getattr(self.provider(provider).extractor, "client", None) if mode == "llm" else None
-        return make_labeller(settings, ALIASES.get(name, name), client)
+        client = None
+        if mode == "llm" and settings.provider:  # [labels] provider: its own client, [provider.<name>] options apply
+            from dakc.providers import make_client
+
+            options = dict(self.workspace.config.provider_options.get(name, {}))
+            if name == "custom" and options.get("path"):
+                options["path"] = str((self.workspace.root / options["path"]).resolve())
+            client = make_client(name, options)
+        elif mode == "llm":
+            client = getattr(self.provider(provider).extractor, "client", None)
+        return make_labeller(settings, name, client)
 
     # ------------------------------------------------------------- inspection
     def check(self, root: str | Path | None = None) -> SourceChanges:

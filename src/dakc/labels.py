@@ -72,21 +72,32 @@ def _r(name: str, description: str, patterns: list[str]) -> Relation:
 PRESETS: dict[str, tuple[tuple[Kind, ...], tuple[Relation, ...]]] = {
     "code": ((
         _k("default", 'States a default value or default behaviour ("defaults to 8000", "by default ...").',
-           [r"\bdefaults? to\b", r"\bby default\b", r"\bdefault (?:value|is)\b"]),
+           [r"\bdefaults? to\b", r"\bby default\b", r"\bthe default (?:value )?is\b", r"\bthe default (?:one|response|behaviou?r)\b",
+            r"\b(?:has|with|give it|gets?) a default (?:value )?of\b",
+            r"\bif you (?:do not|don't) (?:declare|provide|specify|set|pass|give)\b"]),
         _k("requirement", 'States what must be true or done: a requirement, a prerequisite, a supported version '
-           '("requires Python 3.9 or later", "must be set").', [r"\brequire[sd]?\b", r"\bmust\b", r"\bneeds? to\b",
-                                                               r"\bprerequisites?\b"]),
+           '("requires Python 3.9 or later", "must be set").',
+           [r"\brequires?\b", r"\brequired (?:to|for|by)\b", r"\bis required\b", r"\bmust\b", r"(?<!n\'t )(?<!not )\bhave to\b",
+            r"(?<!when )(?<!if )(?<!maybe )\byou need to\b", r"(?:^\W*|\byou (?:will )?|\bto )make sure\b", r"\bat least (?:version |v)?\d",
+            r"\bor (?:later|above|higher|newer)\b", r"\bprerequisites?\b"]),
         _k("deprecation", "Says that something is deprecated, discouraged or will be removed.",
-           [r"\bdeprecat", r"\bwill be removed\b", r"\bno longer (?:supported|recommended)\b", r"\bobsolete\b"],
-           "Deprecated"),
+           [r"\b(?:is|are|been|now) deprecated\b", r"\bdeprecated in favou?r\b", r"^\W*(?:///\s*warning\s*\|\s*)?deprecated\b",
+            r"\bwill be removed\b", r"\b(?:was|were|been|is|are) removed\b", r"\bremoved in\b", r"\bdiscouraged\b",
+            r"\bobsolete\b"], "Deprecated"),
         _k("warning", 'Warns of a pitfall, a security risk or surprising behaviour ("do not", "never", "be careful").',
-           [r"\b(?:do not|don't|never|avoid|be careful|caution|warning|insecure|unsafe)\b"], "Warnings"),
+           [r"^\W*(?:but |and |so )?(?:do not|don't|never)\b(?![^.]*\?)", r"\byou (?:should not|shouldn't|must not)\b",
+            r"\b(?:be careful|caution|beware|watch out|pitfall|insecure|unsafe|security risk)\b",
+            r"\bplain(?:text)? passwords?\b", r"\bmake sure (?:not|to not)\b"], "Warnings"),
         _k("limitation", "States a limitation: something that is not supported or not possible.",
-           [r"\b(?:not supported|unsupported|does not support|doesn't support|cannot|can't|limitation)\b"]),
+           [r"\b(?:not supported|unsupported|does not support|doesn't support|no longer supported|dropped support|stopped support)\b",
+            r"\b(?:cannot|can't|can not|can only)\b", r"\bnot (?:possible|allowed)\b",
+            r"\b(?:will|would) (?:raise an error|fail|get an error)\b", r"\bonly (?:works?|be|one\b(?! of))",
+            r"\bno built-in\b", r"\b(?:won't|will not) (?:be )?(?:automatically )?(?:check|document|convert|validat|work|support)"]),
     ), (
         _r("replaced by", "The first is replaced by, or deprecated in favour of, the second.",
            [r"\breplaced by\b", r"\bin favou?r of\b", r"\bsuperseded by\b"]),
-        _r("requires", "The first requires or depends on the second.", [r"\brequires?\b", r"\bdepends on\b"]),
+        _r("requires", "The first requires or depends on the second.",
+           [r"\brequires?\b", r"\bdepends on\b"]),
         _r("part of", "The first is a part or a component of the second.",
            [r"\bis (?:a )?part of\b", r"\bcomponents? of\b", r"\bbelongs to\b"]),
     )),
@@ -242,6 +253,9 @@ def cache_key(fingerprint: str, claim_id: str, mentions: tuple[str, ...]) -> str
     return f"{CACHE_PREFIX}{h(fingerprint)[:12]}:{claim_id}:{h(json.dumps(sorted(mentions)))[:8]}"
 
 
+NEAR = 30  # a pattern relation's entities are at most this many characters from its words
+
+
 class RulesLabeller:
     """Free and deterministic: each kind's and relation's patterns."""
 
@@ -250,7 +264,7 @@ class RulesLabeller:
 
     def __init__(self, settings: Settings):
         self.settings = settings
-        self.fingerprint = f"rules-labeller/1:{h_obj(settings.schema())[:12]}"
+        self.fingerprint = f"rules-labeller/2:{h_obj(settings.schema())[:12]}"
         self._kinds = [(k.name, [re.compile(p, re.I) for p in k.patterns]) for k in settings.kinds]
         self._rels = [(r.name, [re.compile(p, re.I) for p in r.patterns]) for r in settings.relations]
 
@@ -265,8 +279,8 @@ class RulesLabeller:
                     mt = rx.search(text)
                     if not mt:
                         continue
-                    before = [m for i, m in at if i + len(m) <= mt.start()]
-                    after = [m for i, m in at if i >= mt.end()]
+                    before = [m for i, m in at if mt.start() - NEAR <= i + len(m) <= mt.start()]
+                    after = [m for i, m in at if mt.end() <= i <= mt.end() + NEAR]
                     if before and after and entity_key(before[-1]) != entity_key(after[0]):
                         rels.append((before[-1], name, after[0]))
                         break

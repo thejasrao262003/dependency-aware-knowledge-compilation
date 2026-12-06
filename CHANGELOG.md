@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.10.0: labels for any knowledge base, and square brackets in the CLI
 
 ### Added
 
@@ -17,6 +17,9 @@
   - `dakc labels`, `GET /labels` and the MCP `labels` tool filter claims by kind,
     relation and entity.
   - Off unless configured: existing workspaces build exactly as before.
+  - Measured on FastAPI's docs against hand labels on a held-out set of 292 claims: the
+    model's labels are right 89% of the time and find 93% of what is there; the `code`
+    patterns, 78% and 51%.
 
 ### Fixed
 

@@ -67,7 +67,10 @@ Rules:
 - Replace pronouns with the named subject so each claim stands alone.
 - For each claim, list at least one entity it is about: named entities (people, organizations, products, technologies, places) and specific technical concepts (a component, feature, protocol or format, e.g. "file watcher"), spelled as in the passage. Do not list generic words such as "size" or "data".
 - For each claim, list in "sentences" the numbers of every sentence needed to state it, including any sentence that identifies what a pronoun or a phrase such as "the service" refers to.
-- Skip opinions, questions, instructions, navigation text and boilerplate.
+- Keep who states it. When a sentence reports what a person, court, organization or document said, held, found, observed, argued, submitted, proposed or quoted, the claim names them ("The court held that ...", "The petitioner argued that ...", "Justice Kirby wrote that ..."), and "sentences" includes the sentence that names them. Never state a reported view, an argument or a quotation as a plain fact. Facts the passage states as settled (events, dates, what a law provides, what a case decided) stay plain sentences without "X states that".
+- If the passage quotes text without naming its source, keep the claim and say that it is quoted ("A quoted passage states that ...").
+- Skip questions, instructions, navigation text and boilerplate. A view or an argument is a claim only with its holder named.
+- The passage's heading path (document > section) is given when it has one. Use it to resolve references such as "this Court", "the Act" or "the petitioner" to names, and to know whose view, finding or argument the passage gives (for example a judge's opinion or a party's submissions). Do not make claims of the heading itself.
 - If asked for claims of specific sentences only, return only claims that those sentences state at least in part; use the other sentences only as context.
 - If there are no such facts, return an empty list.
 Respond only with JSON of the form {"claims": [{"text": "...", "entities": ["..."], "sentences": [1]}]}."""
@@ -140,15 +143,17 @@ class LLMExtractor:
 
     is_llm = True
     free = False
+    reads_heading = True  # the heading path is part of the input: who is speaking, what "the Act" is
 
     def __init__(self, client: LLMClient):
         self.client = client
         self.fingerprint = _fp("llm-extractor", client, EXTRACT_SYSTEM + json.dumps(EXTRACT_SCHEMA, sort_keys=True))
 
-    def extract(self, passage_text: str, targets: tuple[int, ...] | None = None) -> ExtractResult:
+    def extract(self, passage_text: str, targets: tuple[int, ...] | None = None, heading: str = "") -> ExtractResult:
         sents = split_sentences(passage_text)
         numbered = "\n".join(f"[{i + 1}] {x}" for i, x in enumerate(sents))
-        user = f"Passage (numbered sentences):\n<<<\n{numbered}\n>>>\n\n"
+        user = f"Heading path: {heading}\n\n" if heading else ""
+        user += f"Passage (numbered sentences):\n<<<\n{numbered}\n>>>\n\n"
         wanted = sorted(set(targets)) if targets is not None else list(range(len(sents)))
         if targets is not None:
             user += (

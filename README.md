@@ -170,6 +170,7 @@ free heuristic extractor, so its page and summary counts are labelled an
 | `dakc explain ID` | Dependencies, dependents, upstream sources, signatures, history, VALID/STALE |
 | `dakc trace PAGE` | Each displayed sentence → cited claims → passage → source version → exact evidence sentence |
 | `dakc duplicates` | Advisory list of claims that are likely the same fact in other words (nothing is merged) |
+| `dakc aliases` | Entity names that likely mean the same thing ("Section 377", "Section 377 IPC"), as an `[aliases]` table to paste (nothing is merged) |
 | `dakc conflicts [ID] [--all] [--check]` | Statements in different documents that cannot both be true, with the file and line of each ([below](#conflicts-between-sources)) |
 | `dakc status` | HEAD, counts, and what is stale against the current sources |
 | `dakc builds` / `dakc diff A [B]` | Audit log; artifact-level diff between builds |
@@ -177,6 +178,7 @@ free heuristic extractor, so its page and summary counts are labelled an
 | `dakc verify [--against-full]` | Invariant and provenance checks, citation coverage, equality with a full rebuild |
 | `dakc serve` | Local web UI and read-only REST API (`/status /check /plan /graph /artifacts /artifacts/{id}[/content\|/trace\|/downstream] /builds /diff /duplicates /conflicts`) |
 | `dakc mcp [--read-only]` | MCP server for AI agents ([below](#mcp-server-for-ai-agents)) |
+| `dakc legal [--dry-run]` | Have the model read the hearing desk's statements: kind, speaker, treatment of cases ([below](#hearing-desk-for-court-judgments)) |
 | `dakc watch` | Recompile incrementally on file changes |
 | `dakc review --base REF` | Knowledge diff against a git ref: facts added and retracted, pages affected, LLM calls and cost; never calls a model |
 | `dakc sources` | Configured sources: type, path prefix, location, documents at HEAD ([below](#sources-and-publishers)) |
@@ -304,6 +306,42 @@ listens on this machine. To see it on FastAPI's docs, run
 `python examples/fastapi-docs/ui_demo.py`, then
 `dakc serve -w examples/fastapi-docs/.work/ui-demo-kb`.
 
+## Hearing desk for court judgments
+
+`dakc serve` also serves `/legal`, an interface for a lawyer preparing a hearing from a
+knowledge base of court judgments. A judgment is a document titled
+`A v. B (Court, date)`, with `Bench:` and `Author:` lines; the
+[Section 377 example](examples/section-377/) is one.
+
+- **Matter file**: each judgment, how it stands today (from `[[conflicts.scope]]`), its
+  bench and opinions.
+- **Precedents**: every cited authority against the judgments that cite it, by
+  jurisdiction, with how each treats it (overruled, reversed, doubted, distinguished,
+  relied on, referred to).
+- **Find authority**: search over the verbatim sentences, with citations and the
+  court's own paragraph numbers.
+- Submissions against the findings, provisions, each judge's opinions, weak points,
+  changes since a build, and a hearing brief to export or print.
+
+Whether a statement is a holding, an observation, a submission or someone's view, who
+says it, and how it treats each case are read in one of two ways:
+
+```toml
+[legal]
+heuristics = "auto"     # auto: the model when the provider is an LLM provider | llm | rules
+# provider = "claude-code"   # another provider for these readings
+# batch = 12                 # statements per model call
+# max_calls = 0              # model calls per run; 0: no limit
+```
+
+With the model, `dakc serve` reads what is not read yet in the background after it
+starts, and `dakc legal` does the same from the command line (`--dry-run` counts the
+calls first). Readings are cached in `.dakc/legal-readings.db`, so each statement is paid
+for once. Statements the model has not read, or could not, are read from their wording:
+the first reporting verb ("held", "submitted"), and treatment verbs with the position of
+the case names. Every result says which way it was read. Both are inferences; what you
+copy is the source sentence.
+
 ## Integrations
 
 **MkDocs.** Add one line to an existing `mkdocs.yml`:
@@ -396,6 +434,86 @@ loaded with `type = "custom"`, `factory = "module:attr"` and
 Only the filesystem connector and the `jsonl` publisher ship today. Remote
 connectors (Drive, SharePoint, GitHub), change feeds and permissions are
 phases 2 and 3 of the RFC.
+
+## PDFs and scanned documents
+
+With `pip install 'dakc[pdf]'`, PDFs are sources like any other. DAKC reads
+them as a writer laid them out:
+
+- Lines are joined into **paragraphs**. A word hyphenated at a line break is
+  rejoined, and a paragraph that continues across a column or page break is
+  one passage.
+- **Running headers, footers and page numbers** are dropped.
+- Text set clearly larger than the body becomes a **heading**, so a passage
+  carries its section ("Opinion of R.F. Nariman, J.") as it would in Markdown.
+
+**Scanned pages are read with OCR.** A page with no text layer, only an image,
+goes to an OCR engine:
+
+```toml
+[parsing]
+ocr = "auto"                # only pages without a text layer; "always" | "off"
+ocr_engine = "tesseract"    # local and free; or "apple" (macOS) or "google" (Cloud Vision)
+ocr_languages = "eng+hin"   # Tesseract language codes (install their data packs)
+ocr_dpi = 300
+```
+
+- **Tesseract** (the default) runs locally: `brew install tesseract` or
+  `apt install tesseract-ocr`. Without it, scanned pages are skipped and the
+  compile report names them. Install it later and the next compile reads them.
+- **Apple Vision** (`ocr_engine = "apple"`, `pip install 'dakc[apple-ocr]'`)
+  runs on a Mac's Neural Engine, locally and free. On pages of the Supreme
+  Court's Navtej Singh Johar PDF scanned at 200 dpi, straight and 2 or 4 degrees
+  askew, its text matched the PDF's own text layer at 99.7%, Tesseract's at 98.9
+  to 99.5%. After a one-time model load it reads a page in about half a second.
+  It reads Hindi and Marathi among other scripts.
+- **Google Cloud Vision** (`ocr_engine = "google"`) reads poor scans,
+  handwriting and Indic scripts better. It sends page images to Google, reads
+  an API key with the Vision API enabled from `GOOGLE_API_KEY`
+  (`google_api_key_env` picks another variable), and is billed per page.
+- OCR text is cached in `.dakc/ocr` by file, page and settings: a page is read
+  once. The OCR setup and Tesseract's version are recorded with each build, so
+  changing either re-reads PDFs (and only PDFs) on the next compile.
+- A page that OCR fails to read fails the compile and nothing is committed, so
+  a document is never stored with pages missing.
+
+Documents in other languages need no translation step: an LLM provider reads
+them and writes claims in the language you prompt for, and every claim still
+cites the original sentence.
+
+## Checking claims against their sources
+
+An LLM sometimes states more than its source does: a quotation turned into a
+fact, a name the passage never gives. It can also cite too few sentences, when
+"he" or "the Court" is resolved from a sentence it did not list. The claim check
+scores every extracted claim with a local fact-checking model,
+[MiniCheck](https://arxiv.org/abs/2404.10774) (GPT-4-level on the LLM-AggreFact
+benchmark, 770M parameters):
+
+```toml
+[check]                       # pip install 'dakc[check]'
+model = "minicheck-flan-t5-large"
+threshold = 0.5
+device = "auto"               # cpu | mps (Apple silicon) | cuda
+```
+
+- A claim its cited sentences support is kept as it is.
+- A claim the whole passage does not support is **rejected**. The compile
+  report counts rejections (`claim_rejected`).
+- A claim the passage supports but its sentences do not gets the missing
+  sentence added to its evidence (`claim_evidence_widened`), so `dakc trace`
+  shows every sentence it rests on.
+- The model runs on your machine: nothing is sent anywhere, and it costs
+  nothing per claim. On an Apple M5 it checks a claim in 0.1 to 1 second; a
+  claim that needs more evidence takes longer. On a CPU it is slower.
+- Verdicts are cached by passage, heading and claims. Turning the check on or
+  off re-checks passages but extracts nothing again, so it re-pays no LLM call.
+
+On 106 claims Claude Haiku extracted from 20 passages of the three Section 377
+judgments, the check rejected 5. Three were real errors: a quotation attributed
+to Shakespeare, whom the passage never names; a claim with no content; a garbled
+Latin maxim. The other 2 were paraphrases of long constitutional provisions,
+which the model scored too low.
 
 ## Conflicts between sources
 

@@ -46,7 +46,7 @@ from dakc.errors import (
 )
 from dakc.graph import build_graph, downstream, export, resolve_id, stats, titles, upstream
 from dakc.hashing import h
-from dakc.parsing import ParseError, parse_bytes
+from dakc.parsing import OCRError, ParseError, parse_bytes
 from dakc.provenance import Explanation, changed_sources, explain, stale_artifacts
 from dakc.provenance.trace import ClaimTrace, PageTrace, trace_claim, trace_page
 from dakc.providers import ProviderBundle
@@ -485,7 +485,7 @@ class KnowledgeBase:
             strategy=strategy, jobs=jobs or ws.config.jobs, dry_run=dry_run,
             fault=FaultInjector(fault), exclude=ws.excluded, acquire_lock=False, provenance=ws.config.provenance,
             conflict_rules=ws.config.conflict_rules, conflicts_accepted=set(ws.config.accepted_conflicts),
-            conflict_verifier=ws.config.conflict_verifier,
+            conflict_verifier=ws.config.conflict_verifier, parse_options=ws.parse_options,
         )
 
     # ------------------------------------------------------------- inspection
@@ -637,13 +637,19 @@ class KnowledgeBase:
             return []
         out: list[str] = []
         stored = json.loads(store.get_meta("compiler_versions") or "{}")
-        current = versions.current()
+        current = versions.current(self.workspace.parse_options.key())
         if not stored:
             out.append("built by a DAKC version that predates logic versions: every layer is recomputed")
         else:
             for key, label in LOGIC_LAYERS.items():
-                if stored.get(key) != current[key]:
-                    out.append(f"{label} logic changed ({stored.get(key) or 'none'} -> {current[key]})")
+                was, now = stored.get(key) or "", current[key]
+                if was == now:
+                    continue
+                if key == "parser" and was.partition(" ")[0] == now.partition(" ")[0]:
+                    out.append(f"OCR setup changed ({was.partition(' ')[2] or 'none'} -> {now.partition(' ')[2]}): "
+                               "PDF sources are read again")
+                else:
+                    out.append(f"{label} logic changed ({was or 'none'} -> {now})")
         cfg = store.get_meta("config_fingerprint")
         if cfg and cfg != self.workspace.config.fingerprint:
             out.append("configuration changed (entity aliases, entity resolution, provenance mode or the status of "
@@ -675,6 +681,10 @@ class KnowledgeBase:
             for comp in ("extractor", "writer", "summarizer"):
                 if now.get(comp) and recorded.get(comp) and recorded[comp] != now[comp]:
                     out.append(f"the {comp} changed ({recorded[comp]} -> {now[comp]})")
+            if now and recorded.get("checker", "") != now.get("checker", ""):
+                was, will = recorded.get("checker"), now.get("checker")
+                out.append("the claim check was turned on" if not was else "the claim check was turned off" if not will
+                           else f"the claim check changed ({was} -> {will})")
         out += self._verifier_outdated()
         return out
 
@@ -714,8 +724,8 @@ class KnowledgeBase:
                 text = raw.decode("utf-8", errors="replace")
             else:
                 try:
-                    text = "\n\n".join(b.text for b in parse_bytes(raw, src.type).blocks)
-                except ParseError as exc:
+                    text = "\n\n".join(b.text for b in parse_bytes(raw, src.type, self.workspace.parse_options).blocks)
+                except (ParseError, OCRError) as exc:
                     meta["parse_error"] = str(exc)
         return ArtifactContent(aid, "source", src.path, None, row[0] if row else None, text, meta)
 
@@ -958,6 +968,18 @@ class KnowledgeBase:
         pairs = duplicate_candidates(list(texts.items()))
         return [DuplicatePair(a, b, texts[a], texts[b]) for a, b in pairs[:limit]]
 
+    def alias_suggestions(self) -> list[Any]:
+        """Groups of entity names that likely mean the same thing ("Section 377", "Section 377
+        IPC"), as ``dakc.claims.aliases.AliasGroup``. Advisory: nothing is merged until the
+        names are added to [aliases] in dakc.toml. Names already there are left out."""
+        from dakc.claims.aliases import alias_candidates
+
+        names: dict[str, int] = {}
+        for (payload,) in self.store.conn.execute("SELECT payload FROM artifacts WHERE kind='entity' AND to_build IS NULL"):
+            e = json.loads(payload)
+            names[e["name"]] = names.get(e["name"], 0) + len(e.get("claim_ids", ()))
+        return alias_candidates(names, set(self.workspace.config.alias_map))
+
     def verify(self, *, against_full: bool = False, allow_cost: bool = False) -> VerifyReport:
         """Check the store's invariants (edges, acyclicity, provenance, wiki files).
         With ``against_full``, also rebuild from scratch in a temporary store and
@@ -974,7 +996,8 @@ class KnowledgeBase:
                 raise CostNotAllowed("a full-rebuild comparison with an LLM provider re-pays every call; pass allow_cost=True")
             ws = self.workspace
             equal, detail = verify_against_full(self.store, ws.source_set(), bundle, ws.config.alias_map, ws.excluded,
-                                                ws.config.provenance, ws.config.fingerprint, ws.config.conflict_rules)
+                                                ws.config.provenance, ws.config.fingerprint, ws.config.conflict_rules,
+                                                parse_options=ws.parse_options)
             out.equal_to_full_rebuild = equal
             out.full_rebuild_diff = detail
             out.ok = out.ok and equal

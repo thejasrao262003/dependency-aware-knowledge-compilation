@@ -1,6 +1,6 @@
 [project]
 name = "dakc"
-version = "0.8.0"
+version = "0.9.0"
 description = "Incremental compiler for AI-generated knowledge: claim-level dependency tracking, selective rebuilds, and verification against full rebuilds"
 dynamic = ["readme"]  # README.md with repository-relative links made absolute (see below)
 requires-python = ">=3.12"
@@ -40,6 +40,8 @@ api = ["fastapi>=0.110", "uvicorn>=0.29"]
 anthropic = ["anthropic>=1.0"]
 mcp = ["mcp>=2.3,<3"]
 mkdocs = ["mkdocs>=1.6"]
+apple-ocr = ["pyobjc-framework-Vision>=10; sys_platform == 'darwin'"]  # [parsing] ocr_engine = "apple"
+check = ["torch>=2.2", "transformers>=4.40"]  # the claim check ([check]): MiniCheck, local
 dev = ["pytest>=8", "pymupdf>=1.24", "watchdog>=4", "fastapi>=0.110", "uvicorn>=0.29", "mcp>=2.3,<3", "mkdocs>=1.6"]
 
 [project.scripts]

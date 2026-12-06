@@ -56,6 +56,12 @@ class Extractor(Component, Protocol):
         ``targets``: indices into ``split_sentences(passage_text)``; when given,
         return only claims stated (at least partly) by those sentences, using the
         rest as context. Every claim must carry its ``evidence`` sentence indices.
+
+        An extractor with ``reads_heading = True`` is also called with ``heading=``: the
+        passage's heading path ("Document > Section > Subsection"). Its output then
+        depends on the heading, so DAKC keys its cache on it and extracts a passage
+        again when the heading above it changes. Without the attribute, the heading is
+        not passed and a heading change re-extracts nothing.
         """
         ...
 
@@ -76,6 +82,7 @@ class ProviderBundle:
     summarizer: Summarizer
     notes: list[str] = field(default_factory=list)
     verifier: Any = None  # the conflict verifier (dakc.conflicts.verifier); not part of fingerprints()
+    checker: Any = None  # the claim check (dakc.providers.check.ClaimChecker), from [check]; None when off
 
     @property
     def free(self) -> bool:
@@ -86,6 +93,7 @@ class ProviderBundle:
             "extractor": self.extractor.fingerprint,
             "writer": self.writer.fingerprint,
             "summarizer": self.summarizer.fingerprint,
+            **({"checker": self.checker.fingerprint} if self.checker is not None else {}),
         }
 
 

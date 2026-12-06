@@ -136,7 +136,8 @@ def test_upgrading_repairs_headings_left_stale_by_older_versions(tmp_path, monke
     store.conn.commit()
     report, _ = compile_with(store, src)
     assert any("parser" in n for n in report.notes) and report.n("passage_heading_changed") == 60
-    assert report.counts["passages_added"] == 0  # repaired without re-extracting anything
+    # repaired without extracting anything: claims are derived again from the extraction cache
+    assert report.counts["passages_added"] == report.usage.cache_hits and report.usage.calls == 0
     assert {p.heading for p in store.load_state().of("passage").values() if "Feature0" in p.text} == {"Guide > Setup"}
     check(store, src)
     store.close()

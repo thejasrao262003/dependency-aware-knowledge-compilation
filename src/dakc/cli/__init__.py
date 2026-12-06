@@ -369,6 +369,31 @@ def duplicates(
 
 
 @app.command()
+def aliases(
+    workspace: WS = Path("."),
+    as_json: JSON = False,
+) -> None:
+    """Suggest entity names that likely mean the same thing, as an \\[aliases] table (advisory; nothing is merged)."""
+    from dakc.claims.aliases import as_toml
+
+    with _open(workspace) as kb:
+        groups = kb.alias_suggestions()
+    if as_json:
+        _emit_json([g.to_dict() for g in groups])
+        return
+    if not groups:
+        console.print("No entity names that likely mean the same thing.")
+        return
+    console.print(f"{len(groups)} group(s) of entity names that likely mean the same thing. Nothing is merged: "
+                  "check them, then add the lines you agree with to dakc.toml and compile.\n")
+    for g in groups:
+        console.print(f"[dim]# {g.reason}[/dim]")
+        for n in g.names:
+            console.print(f'"{n}" = "{g.canonical}"', markup=False, highlight=False)
+    console.print(f"\n[dim]Paste under [aliases]; {len(as_toml(groups).splitlines()) - 1} line(s) in all.[/dim]")
+
+
+@app.command()
 def conflicts(
     conflict: Annotated[Optional[str], typer.Argument(help="Show one finding in full: its id (cfl:…) or a unique prefix.")] = None,
     workspace: WS = Path("."),
@@ -680,6 +705,61 @@ def serve(
     shown = f"[{host}]" if ":" in host else host
     console.print(f"DAKC UI: http://{shown}:{port}/   (read-only; Ctrl-C to stop)")
     uvicorn.run(app_, host=host, port=port, log_level="warning")
+
+
+@app.command(name="legal")
+def legal_cmd(
+    workspace: WS = Path("."),
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Count the statements and model calls; call nothing.")] = False,
+    as_json: JSON = False,
+) -> None:
+    """Have the model read the hearing desk's statements: kind, speaker, treatment of cases.
+
+    With an LLM provider (or [legal] heuristics = "llm"), reads every statement the model has
+    not read yet and caches the readings; `dakc serve` does the same in the background. With
+    the rules (heuristic provider, or heuristics = "rules") there is nothing to read."""
+    from dakc.legal_readings import Settings, read
+
+    with _open(workspace) as kb:
+        try:
+            settings = Settings.of(kb.workspace)
+        except (TypeError, ValueError) as exc:
+            err.print(f"[red]error:[/red] {CONFIG_NAME}: {exc}")
+            raise typer.Exit(2) from exc
+        if settings.note:
+            err.print(f"[red]error:[/red] {settings.note}")
+            raise typer.Exit(2)
+        if settings.mode != "llm":
+            res = read(kb, settings, dry_run=True)
+            if as_json:
+                _emit_json(res)
+            else:
+                console.print(f"Hearing desk readings: by wording (provider {kb.workspace.config.provider}; "
+                              f"[legal] heuristics = {settings.configured}). {res['statements']} statements; nothing to read.")
+            return
+        plan = read(kb, settings, dry_run=True)
+        if not as_json:
+            console.print(f"Hearing desk readings: by the model ({settings.provider}). {plan['statements']} statements, "
+                          f"{plan['by_model']} already read, {plan['pending']} to read in {plan['calls_planned']} call(s).")
+        if dry_run or not plan["calls_planned"]:
+            if as_json:
+                _emit_json(plan)
+            return
+
+        def progress(n: int, total: int) -> None:
+            if not as_json and (n == total or n % 100 < settings.batch):
+                err.print(f"  {n}/{total}")
+
+        with _errors():
+            res = read(kb, settings, progress=progress)
+        if as_json:
+            _emit_json(res)
+            return
+        console.print(f"Read {res['read']} statement(s) with the model in {res['calls']} call(s) "
+                      f"({res['input_tokens']:,} input, {res['output_tokens']:,} output tokens).")
+        if res["failed"]:
+            console.print(f"{res['failed']} statement(s) keep their reading by wording"
+                          + (f"; first error: {res['errors'][0]}" if res["errors"] else "") + ". Run again to retry them.")
 
 
 @app.command(name="mcp")

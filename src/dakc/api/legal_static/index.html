@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hearing desk · DAKC</title>
+  <link rel="stylesheet" href="legal.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='5' width='26' height='22' rx='2' fill='%23D8CBA4'/%3E%3Cpath d='M3 16h26' stroke='%23A3182F' stroke-width='3'/%3E%3C/svg%3E">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="desk">
+    <aside class="rail" aria-label="Matter">
+      <div class="cover">
+        <p class="cover-eyebrow">In the matter of</p>
+        <h1 class="cover-title" id="matter-title" contenteditable="true" spellcheck="false" title="Click to rename this matter">…</h1>
+        <p class="cover-meta" id="matter-meta"></p>
+        <span class="tape" aria-hidden="true"></span>
+      </div>
+      <form class="rail-search" id="rail-search" role="search">
+        <label class="sr" for="rail-q">Find authority for a proposition</label>
+        <input id="rail-q" type="search" placeholder="Find authority…  /" autocomplete="off">
+      </form>
+      <nav class="tabs" aria-label="Sections">
+        <a href="#/" data-route="matter"><span>Matter file</span></a>
+        <a href="#/map" data-route="map"><span>Precedent map</span></a>
+        <a href="#/authority" data-route="authority"><span>Find authority</span></a>
+        <a href="#/arguments" data-route="arguments"><span>Submissions &amp; findings</span></a>
+        <a href="#/provisions" data-route="provisions"><span>Provisions</span></a>
+        <a href="#/bench" data-route="bench"><span>Bench &amp; opinions</span></a>
+        <a href="#/risks" data-route="risks"><span>Weak points</span></a>
+        <a href="#/changes" data-route="changes"><span>Since last hearing</span></a>
+        <a href="#/brief" data-route="brief" class="tab-brief"><span>Hearing brief</span><b id="brief-count">0</b></a>
+      </nav>
+      <p class="rail-foot">Read-only. Quotes are the court's words; labels such as <i>held</i> or <i>overruled</i> are inferred. <a href="/ui/">Developer view</a></p>
+    </aside>
+    <main id="main" tabindex="-1"></main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <dialog id="context" aria-labelledby="context-title">
+    <form method="dialog" class="dialog-close"><button aria-label="Close">Close</button></form>
+    <p class="eyebrow" id="context-eyebrow"></p>
+    <h2 id="context-title"></h2>
+    <div id="context-body" class="context-body"></div>
+  </dialog>
+  <script src="legal.js"></script>
+</body>
+</html>

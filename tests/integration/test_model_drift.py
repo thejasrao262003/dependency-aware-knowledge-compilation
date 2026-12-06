@@ -3,6 +3,7 @@
 import pytest
 
 from dakc import versions
+from dakc.parsing import ParseOptions
 from dakc.compiler import Compiler
 from dakc.providers import make_provider
 from dakc.providers.deterministic import TemplatePageWriter, TemplateSummarizer
@@ -94,7 +95,7 @@ def test_parser_change_reparses_every_source(built, tmp_path, monkeypatch):
     rep = run(store, src)
     assert rep.counts["sources_processed"] == 3
     assert rep.usage.calls == 0, "unchanged passages keep their ids, so nothing is re-extracted"
-    assert rep.status == "committed" and store.load_state().compiler_versions["parser"] == "parse/99"
+    assert rep.status == "committed" and store.load_state().compiler_versions["parser"].split()[0] == "parse/99"
     assert run(store, src).status == "noop"
 
 
@@ -114,7 +115,7 @@ def test_store_without_recorded_versions_is_treated_as_outdated(built, tmp_path)
     rep = run(store, src)
     assert rep.usage.by_stage.get("extract", 0) == 0, "re-derived from the cache"
     assert any("logic changed" in n for n in rep.notes)
-    assert store.load_state().compiler_versions == versions.current()
+    assert store.load_state().compiler_versions == versions.current(ParseOptions().key())
     assert equals_full(store, src, tmp_path)
 
 

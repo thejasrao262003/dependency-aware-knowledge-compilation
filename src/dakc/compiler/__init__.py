@@ -48,7 +48,7 @@ from dakc import links as dlinks
 from dakc.claims import ExtractedClaim, match_revisions, plan_reuse, segment, sentence_key, split_sentences
 from dakc.hashing import claim_id, entity_key, h, h_obj, normalize_claim, normalize_text, slugify
 from dakc.ingestion import FileInfo, ScanResult, SourceRecord, new_source_id
-from dakc.parsing import ParseError, parse_bytes
+from dakc.parsing import OCRError, ParseError, ParseOptions, parse_bytes
 from dakc.providers import ClaimView, PageLead, ProviderBundle
 from dakc.providers.deterministic import HeuristicExtractor
 from dakc.provenance.trace import ground_body
@@ -251,11 +251,14 @@ class Compiler:
         conflict_rules: list[ScopeRule] | None = None,
         conflicts_accepted: set[str] | None = None,
         conflict_verifier: VerifierSettings | None = None,
+        parse_options: ParseOptions | None = None,
     ):
         if strategy not in STRATEGIES:
             raise ValueError(f"strategy must be one of {STRATEGIES}")
         self.store = store
         self.provider = provider
+        self.parse_options = parse_options or ParseOptions()
+        self.versions = versions.current(self.parse_options.key())  # what this build records; the parser's includes OCR
         # A directory (the single-source case) or every configured source (RFC 0001).
         self.sources = source_root if isinstance(source_root, SourceSet) else SourceSet.from_root(source_root, exclude)
         self.alias_map = aliases or {}
@@ -321,18 +324,18 @@ class Compiler:
                 "config_fingerprint": self.config_fingerprint,
                 "provider": self.provider.name,
                 "fingerprints": self.provider.fingerprints(),
-                "compiler_versions": versions.current(),
+                "compiler_versions": self.versions,
             }
             if self.dry_run:
                 report.status = "planned"
-            elif cs.empty and old.config_fingerprint == self.config_fingerprint and old.compiler_versions == versions.current():
+            elif cs.empty and old.config_fingerprint == self.config_fingerprint and old.compiler_versions == self.versions:
                 report.status = "noop"
                 report.duration_s = time.perf_counter() - t0
                 stats["duration_s"] = round(report.duration_s, 4)
                 self.store.finish_build(build_id, "noop", stats)
             else:
                 cs.meta["config_fingerprint"] = self.config_fingerprint
-                cs.meta["compiler_versions"] = json.dumps(versions.current(), sort_keys=True)
+                cs.meta["compiler_versions"] = json.dumps(self.versions, sort_keys=True)
                 report.duration_s = time.perf_counter() - t0
                 stats["duration_s"] = round(report.duration_s, 4)
                 commit(self.store, build_id, cs, old.versions, stats, self.fault, expected_head=head_at_load)
@@ -350,8 +353,16 @@ class Compiler:
         full = self.strategy == "full"
         # A store with history but no recorded versions predates versioning: treat every layer as outdated.
         has_history = bool(old.sources) or any(old.artifacts.values())
-        stored_v = old.compiler_versions if old.compiler_versions or not has_history else {k: "unknown" for k in versions.current()}
-        parser_changed = has_history and not full and stored_v.get("parser") != versions.PARSER
+        stored_v = old.compiler_versions if old.compiler_versions or not has_history else {k: "unknown" for k in self.versions}
+        # The parser version is PARSER, then the OCR setup ("parse/5 ocr=auto:tesseract-5.5.2:eng:300"). A new
+        # PARSER re-reads every source; a new OCR setup alone (Tesseract installed or upgraded, [parsing] edited)
+        # re-reads only PDFs.
+        stored_base, _, stored_ocr = str(stored_v.get("parser") or "").partition(" ")
+        current_base, _, current_ocr = self.versions["parser"].partition(" ")
+        parser_changed = has_history and not full and stored_base != current_base
+        ocr_changed = has_history and not full and not parser_changed and stored_ocr != current_ocr
+        if ocr_changed:
+            report.notes.append(f"OCR setup changed since HEAD ({stored_ocr or 'none'} -> {current_ocr}): PDF sources read again")
         identity_changed = has_history and not full and stored_v.get("claim_identity") != versions.CLAIM_IDENTITY
         render_changed = has_history and not full and stored_v.get("render") != versions.RENDER
         summary_changed = has_history and not full and stored_v.get("summary") != versions.SUMMARY
@@ -362,6 +373,9 @@ class Compiler:
             if changed:
                 report.notes.append(f"{layer} logic changed since HEAD ({stored_v.get(key)} -> current): affected layer recomputed")
         P = self.provider
+        checker = getattr(P, "checker", None)
+        # What a passage's claims come from: the extractor, and the claim check when it is on.
+        extracted_by = P.extractor.fingerprint + (f"+{checker.fingerprint}" if checker is not None else "")
         base_passages: dict[str, PassageArt] = {} if full else dict(old.of("passage"))  # type: ignore[arg-type]
         base_claims: dict[str, ClaimArt] = {} if full else dict(old.of("claim"))  # type: ignore[arg-type]
         passages = dict(base_passages)
@@ -410,6 +424,10 @@ class Compiler:
         if full or parser_changed:
             for sid in sr.unchanged:
                 to_parse.append((sid, sr.files[old.sources[sid].path]))
+        elif ocr_changed:
+            for sid in sr.unchanged:
+                if sr.files[old.sources[sid].path].source_type == "pdf":
+                    to_parse.append((sid, sr.files[old.sources[sid].path]))
         to_parse = list(dict(to_parse).items())  # a source that was moved and edited is parsed once
 
         added: dict[str, PassageArt] = {}
@@ -431,9 +449,12 @@ class Compiler:
             except Exception:  # a document whose links cannot be read still compiles
                 doc_links[sid] = dlinks.DocLinks()
             try:
-                doc = parse_bytes(raw, info.source_type)
+                doc = parse_bytes(raw, info.source_type, self.parse_options)
                 new_passages = segment(sid, doc)
                 text_hash = doc.text_hash
+                report.notes.extend(f"{info.path}: {w}" for w in doc.warnings)
+            except OCRError as exc:  # never store a document with pages missing: fail, commit nothing
+                raise SourceError(f"{info.path}: {exc}") from exc
             except ParseError as exc:
                 report.notes.append(f"parse error in {info.path}: {exc}")
                 new_passages, text_hash = [], h(f"parse-error:{exc}")
@@ -449,7 +470,7 @@ class Compiler:
             gone_by_source[sid] |= gone
             for pid in fresh:
                 p = new_by_id[pid]
-                added[pid] = PassageArt(pid, sid, p.text, p.text_hash, p.heading, p.occurrence, P.extractor.fingerprint, p.refs)
+                added[pid] = PassageArt(pid, sid, p.text, p.text_hash, p.heading, p.occurrence, extracted_by, p.refs)
             # A passage's id covers its text, not its heading: a heading inserted or renamed
             # above it keeps the passage (and its claims) but moves it to another section.
             # Nor its comment refs: a comment edited, added or removed after a sentence
@@ -468,25 +489,43 @@ class Compiler:
         report.counts["sources_processed"] = len(to_parse)
 
         # Passages whose claims came from a different extractor (model, prompt or
-        # algorithm changed) are stale even though their text is unchanged.
+        # algorithm changed) or claim check are stale even though their text is unchanged.
+        # The extraction cache is keyed by the extractor alone: turning the check on or
+        # off checks passages again without extracting them again.
         for pid in sorted(passages):
             p = passages[pid]
-            if pid not in removed_pids and pid not in added and (p.extracted_by != P.extractor.fingerprint or identity_changed):
+            # A parser change can split a kept passage into other sentences: its claims are
+            # derived again from the extraction cache, whose evidence is sentence text, so
+            # their sentence indices follow the new split (free unless a sentence changed).
+            if pid not in removed_pids and pid not in added and (p.extracted_by != extracted_by or identity_changed
+                                                                 or parser_changed):
                 removed_pids.add(pid)
-                added[pid] = replace(p, extracted_by=P.extractor.fingerprint)
-                report.op("extractor_changed" if p.extracted_by != P.extractor.fingerprint else "claim_identity_changed", pid)
+                added[pid] = replace(p, extracted_by=extracted_by)
+                report.op("extractor_changed" if p.extracted_by != extracted_by
+                          else "claim_identity_changed" if identity_changed else "parser_changed", pid)
+        # An extractor or a claim check that reads the heading path was given the old
+        # heading: its verdict may name the wrong speaker or subject, and a full build would
+        # extract (or check) the passage again.
+        if getattr(P.extractor, "reads_heading", False) or checker is not None:
+            for pid in sorted(reheaded - removed_pids - added.keys()):
+                removed_pids.add(pid)
+                added[pid] = passages[pid]
+                report.op("heading_changed_reextract", pid)
 
         # --------------------------------------------------------- extraction
         ex = P.extractor
+        reads_heading = bool(getattr(ex, "reads_heading", False))
 
-        def cache_key(text_hash: str) -> str:
-            return h(f"{ex.fingerprint}\x00{text_hash}")
+        def cache_key(p: PassageArt) -> str:
+            if reads_heading:
+                return h(f"{ex.fingerprint}\x00{p.text_hash}\x00{p.heading}")
+            return h(f"{ex.fingerprint}\x00{p.text_hash}")
 
         reuse = self.sentence_reuse and not self.forced
         prior_keys_needed = {
-            cache_key(base_passages[g].text_hash) for gs in gone_by_source.values() for g in gs if g in base_passages
+            cache_key(base_passages[g]) for gs in gone_by_source.values() for g in gs if g in base_passages
         } if reuse else set()
-        keys = {pid: cache_key(p.text_hash) for pid, p in added.items()}
+        keys = {pid: cache_key(p) for pid, p in added.items()}
         cached = {} if self.forced else self.store.cache_get_many(set(keys.values()) | prior_keys_needed)
 
         def from_cache(entries: list, text: str) -> list[ExtractedClaim]:
@@ -494,6 +533,12 @@ class Compiler:
             for i, x in enumerate(split_sentences(text)):
                 pos.setdefault(sentence_key(x), i)
             return [ExtractedClaim(e[0], tuple(e[1]), tuple(sorted(pos[k] for k in (e[2] if len(e) > 2 else []) if k in pos))) for e in entries]
+
+        def resolves(entries: list, text: str) -> bool:
+            """Every sentence a cached claim cites is still a sentence of the passage. Not
+            after a parser change that split the passage another way: extracted again."""
+            have = {sentence_key(x) for x in split_sentences(text)}
+            return all(k in have for e in entries if len(e) > 2 for k in e[2])
 
         def to_cache(claims_: list[ExtractedClaim], text: str) -> list:
             skeys = [sentence_key(x) for x in split_sentences(text)]
@@ -505,7 +550,9 @@ class Compiler:
         n_sentences_reused = n_sentences_extracted = 0
         for pid in sorted(added):
             p = added[pid]
-            if keys[pid] in cached:
+            if keys[pid] in cached and not resolves(cached[keys[pid]], p.text):
+                report.op("cached_sentences_changed", pid)
+            elif keys[pid] in cached:
                 report.usage.cache_hits += 1
                 results[pid] = from_cache(cached[keys[pid]], p.text)
                 report.op("extraction_cache_hit", pid)
@@ -516,7 +563,9 @@ class Compiler:
                 prior, prior_sentence_keys = [], set()
                 for g in gone_by_source[p.source_id]:
                     gp = base_passages.get(g)
-                    entries = cached.get(cache_key(gp.text_hash)) if gp else None
+                    if gp is not None and reads_heading and gp.heading != p.heading:
+                        continue  # extracted under another heading: its claims are not reused
+                    entries = cached.get(cache_key(gp)) if gp else None
                     if entries is None:
                         continue  # no evidence for this version: its sentences count as new
                     prior += [(e[0], tuple(e[1]), tuple(e[2])) for e in entries if len(e) > 2]
@@ -556,7 +605,7 @@ class Compiler:
             # knowledge: they are flushed even if the build later fails, so a
             # retry does not pay for the same extraction twice.
             try:
-                for (p, targets, reused), res in self._map(lambda it: ex.extract(it[0].text, it[1]), to_call, ex.is_llm, "extract"):
+                for (p, targets, reused), res in self._map(lambda it: ex.extract(it[0].text, it[1], heading=it[0].heading) if reads_heading else ex.extract(it[0].text, it[1]), to_call, ex.is_llm, "extract"):
                     report.usage.add("extract", llm=ex.is_llm, input_tokens=res.input_tokens, output_tokens=res.output_tokens, calls=getattr(res, "calls", 1))
                     seen = {claim_id(c.text) for c in reused}
                     merged = list(reused) + [c for c in res.claims if claim_id(c.text) not in seen]
@@ -570,6 +619,11 @@ class Compiler:
             finally:
                 if pending and not self.dry_run:
                     self.store.cache_put_many(pending, ex.fingerprint)
+        if checker is not None:
+            if self.dry_run:
+                report.notes.append("the claim check runs when the passages are built; claim counts are before it")
+            else:
+                self._check_claims(checker, added, results, report)
         report.counts["claims_extracted"] = sum(len(v) for v in results.values() if v)
         report.counts.setdefault("claims_from_provider", 0)
 
@@ -1029,6 +1083,49 @@ class Compiler:
         return cs, new_state
 
     # ============================================================== helpers
+    def _check_claims(self, checker: Any, added: dict[str, PassageArt], results: dict[str, list[ExtractedClaim] | None],
+                      report: BuildReport) -> None:
+        """The claim check (dakc.providers.check): drop the claims a passage does not support,
+        and add to a claim's evidence the sentences it needs but did not cite. Verdicts are
+        cached by checker, passage text, heading and claims, and flushed as they are made."""
+        def key(pid: str) -> str:
+            p = added[pid]
+            return h(json.dumps([checker.fingerprint, p.text_hash, p.heading,
+                                 [[c.text, list(c.evidence)] for c in results[pid] or ()]]))
+
+        todo = sorted(pid for pid in added if results.get(pid))
+        keys = {pid: key(pid) for pid in todo}
+        cached = self.store.cache_get_many(set(keys.values()))
+        pending: list[tuple[str, Any]] = []
+        try:
+            for pid in todo:
+                claims_ = results[pid] or []
+                if keys[pid] in cached:
+                    verdicts = [(tuple(e) if e is not None else None, bool(w)) for e, w in cached[keys[pid]]]
+                else:
+                    self.fault.tick("check")
+                    verdicts = [(v.evidence, v.widened) for v in checker.check(added[pid].text, added[pid].heading, claims_)]
+                    pending.append((keys[pid], [[list(e) if e is not None else None, w] for e, w in verdicts]))
+                    if len(pending) >= 512:
+                        self.store.cache_put_many(pending, checker.fingerprint)
+                        pending.clear()
+                kept = []
+                for c, (evidence, widened) in zip(claims_, verdicts):
+                    if evidence is None:
+                        report.op("claim_rejected", pid)
+                        continue
+                    if widened:
+                        report.op("claim_evidence_widened", pid)
+                    kept.append(replace(c, evidence=evidence))
+                report.counts["claims_checked"] = report.counts.get("claims_checked", 0) + len(claims_)
+                results[pid] = kept
+        finally:
+            if pending:
+                self.store.cache_put_many(pending, checker.fingerprint)
+        if report.n("claim_rejected"):
+            report.notes.append(f"claim check: {report.n('claim_rejected')} of {report.counts.get('claims_checked', 0)} "
+                                "claims rejected (their passage does not support them)")
+
     def _map(self, fn: Callable[[T], R], items: list[T], concurrent: bool, point: str) -> Iterator[tuple[T, R]]:
         """Run provider calls, concurrently when they are LLM calls, yielding (item, result) in input
         order as each completes, so callers can keep paid work (the extraction cache) as they go.

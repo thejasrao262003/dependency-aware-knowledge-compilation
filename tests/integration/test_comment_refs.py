@@ -157,20 +157,22 @@ def test_text_edits_next_to_comments_reuse_sentences_as_usual(kb, tmp_path):
     assert equals_full(kb.store, kb.source_root, tmp_path)
 
 
-def test_upgrading_to_parse_4_fills_refs_and_runs_nothing_else(kb, tmp_path):
-    """A store built by parse/3 has no refs. The PARSER bump re-parses every source and
-    fills them in: passages only, with no provider call and no page change."""
+def test_upgrading_from_parse_3_fills_refs_and_runs_nothing_else(kb, tmp_path):
+    """A store built by parse/3 has no refs. The PARSER bump (to parse/4 and later) re-parses
+    every source and fills them in: passages only, with no provider call and no page change."""
     store = kb.store
     store.conn.execute("UPDATE artifacts SET payload = json_remove(payload, '$.refs') WHERE kind = 'passage' AND to_build IS NULL")
     stored = json.loads(store.get_meta("compiler_versions"))
     store.set_meta("compiler_versions", json.dumps({**stored, "parser": "parse/3"}, sort_keys=True))
     store.conn.commit()
-    assert versions.PARSER == "parse/4"
-    assert any("parser logic changed (parse/3 -> parse/4)" in r for r in kb.status().outdated)
+    current = versions.current(kb.workspace.parse_options.key())["parser"]
+    assert current.startswith(versions.PARSER) and versions.PARSER >= "parse/4"
+    assert any(f"logic changed (parse/3 -> {current})" in r for r in kb.status().outdated)
     pages, derived = wiki_bytes(kb), derived_state(kb)
     rep = kb.compile()
     assert any("parser" in n for n in rep.notes) and rep.counts["sources_processed"] == 2
-    assert rep.n("passage_refs_changed") == 3 and rep.counts["passages_added"] == 0
+    # every passage's claims are derived again from the extraction cache (the split may differ)
+    assert rep.n("passage_refs_changed") == 3 and rep.counts["passages_added"] == rep.usage.cache_hits == rep.n("parser_changed")
     assert rep.usage.calls == 0 and rep.n("regenerate_page") == 0 and rep.n("rerender_page") == 0
     assert wiki_bytes(kb) == pages and derived_state(kb) == derived
     assert kb.trace(SHARED).evidence and equals_full(kb.store, kb.source_root, tmp_path)

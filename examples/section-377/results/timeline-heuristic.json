@@ -1,0 +1,301 @@
+{
+  "provider": "heuristic",
+  "model": null,
+  "stages": [
+    {
+      "stage": "2009: Naz Foundation (Delhi High Court)",
+      "added": [
+        "judgments/2009-delhi-high-court-naz-foundation.md"
+      ],
+      "declared_past": [],
+      "compile": {
+        "build": 1,
+        "status": "committed",
+        "seconds": 0.9,
+        "sources_new": 1,
+        "passages_extracted": 244,
+        "claims_new": 678,
+        "claims_retracted": 0,
+        "pages_written": 855,
+        "page_sections_written": 38,
+        "pages_rerendered": 0,
+        "pages_checked_unchanged": 0,
+        "pages_untouched": 0,
+        "usage": {
+          "provider_calls": 1135,
+          "llm_calls": 0,
+          "input_tokens": 242684,
+          "output_tokens": 174625,
+          "extraction_cache_hits": 0,
+          "calls_by_stage": {
+            "extract": 244,
+            "page": 860,
+            "summary": 31
+          }
+        },
+        "operation_counts": {
+          "new_claim": 678,
+          "reconcile_entity": 855,
+          "reextract": 244,
+          "regenerate_page": 855,
+          "regenerate_section": 38,
+          "regenerate_summary": 1,
+          "rerender_index": 1,
+          "source_new": 1,
+          "source_processed": 1
+        }
+      },
+      "after": {
+        "artifacts": {
+          "source": 1,
+          "claim": 678,
+          "entity": 855,
+          "index": 1,
+          "page": 855,
+          "passage": 244,
+          "relationship": 3279,
+          "summary": 1,
+          "edges": 16433
+        },
+        "pages": 855,
+        "pages_with_history": 0,
+        "conflicts_open": 0,
+        "differences_scoped": 0,
+        "watched": {
+          "Naz Foundation": {
+            "page": "page:nazfoundation",
+            "title": "Naz Foundation",
+            "lead": "Naz Foundation has 3 documented facts, most often alongside DELHI."
+          }
+        }
+      }
+    },
+    {
+      "stage": "2013: Koushal (Supreme Court) reverses Naz",
+      "added": [
+        "judgments/2013-supreme-court-koushal.md"
+      ],
+      "declared_past": [
+        "judgments/2009-*"
+      ],
+      "compile": {
+        "build": 2,
+        "status": "committed",
+        "seconds": 1.7,
+        "sources_new": 1,
+        "passages_extracted": 346,
+        "claims_new": 660,
+        "claims_retracted": 0,
+        "pages_written": 986,
+        "page_sections_written": 73,
+        "pages_rerendered": 556,
+        "pages_checked_unchanged": 0,
+        "pages_untouched": 0,
+        "usage": {
+          "provider_calls": 1401,
+          "llm_calls": 0,
+          "input_tokens": 388474,
+          "output_tokens": 289159,
+          "extraction_cache_hits": 2,
+          "calls_by_stage": {
+            "extract": 346,
+            "page": 1001,
+            "summary": 54
+          }
+        },
+        "operation_counts": {
+          "claim_changed": 7,
+          "claim_provenance_changed": 36,
+          "extraction_cache_hit": 2,
+          "new_claim": 660,
+          "reconcile_entity": 981,
+          "reextract": 346,
+          "regenerate_page": 986,
+          "regenerate_section": 73,
+          "regenerate_summary": 1,
+          "rerender_index": 1,
+          "rerender_page": 556,
+          "source_new": 1,
+          "source_processed": 1
+        }
+      },
+      "after": {
+        "artifacts": {
+          "source": 2,
+          "claim": 1338,
+          "entity": 1542,
+          "index": 1,
+          "page": 1542,
+          "passage": 592,
+          "relationship": 11437,
+          "summary": 1,
+          "edges": 48346
+        },
+        "pages": 1542,
+        "pages_with_history": 848,
+        "conflicts_open": 0,
+        "differences_scoped": 0,
+        "watched": {
+          "Naz Foundation": {
+            "page": "page:nazfoundation",
+            "title": "Naz Foundation",
+            "lead": "Naz Foundation has 6 documented facts, most often alongside Section."
+          }
+        }
+      }
+    },
+    {
+      "stage": "2018: Navtej Singh Johar (Supreme Court, five judges) overrules Koushal",
+      "added": [
+        "judgments/2018-supreme-court-navtej-singh-johar.md"
+      ],
+      "declared_past": [
+        "judgments/2009-*",
+        "judgments/2013-*"
+      ],
+      "compile": {
+        "build": 3,
+        "status": "committed",
+        "seconds": 5.5,
+        "sources_new": 1,
+        "passages_extracted": 1516,
+        "claims_new": 2676,
+        "claims_retracted": 0,
+        "pages_written": 2365,
+        "page_sections_written": 191,
+        "pages_rerendered": 633,
+        "pages_checked_unchanged": 344,
+        "pages_untouched": 0,
+        "usage": {
+          "provider_calls": 4062,
+          "llm_calls": 0,
+          "input_tokens": 996319,
+          "output_tokens": 718155,
+          "extraction_cache_hits": 3,
+          "calls_by_stage": {
+            "extract": 1516,
+            "page": 2423,
+            "summary": 123
+          }
+        },
+        "operation_counts": {
+          "claim_changed": 2,
+          "claim_provenance_changed": 37,
+          "cutoff_page": 344,
+          "extraction_cache_hit": 3,
+          "new_claim": 2676,
+          "reconcile_entity": 2359,
+          "reextract": 1516,
+          "regenerate_page": 2365,
+          "regenerate_section": 191,
+          "regenerate_summary": 1,
+          "rerender_index": 1,
+          "rerender_page": 633,
+          "source_new": 1,
+          "source_processed": 1
+        }
+      },
+      "after": {
+        "artifacts": {
+          "source": 3,
+          "claim": 4014,
+          "entity": 3342,
+          "index": 1,
+          "page": 3342,
+          "passage": 2111,
+          "relationship": 23166,
+          "summary": 1,
+          "edges": 105042
+        },
+        "pages": 3342,
+        "pages_with_history": 1532,
+        "conflicts_open": 0,
+        "differences_scoped": 0,
+        "watched": {
+          "Naz Foundation": {
+            "page": "page:nazfoundation",
+            "title": "Naz Foundation",
+            "lead": "Naz Foundation has 29 documented facts, most often alongside Delhi High Court."
+          }
+        }
+      }
+    },
+    {
+      "stage": "Commentary: Wikipedia and articles",
+      "added": [
+        "wikipedia/",
+        "articles/"
+      ],
+      "declared_past": [
+        "judgments/2009-*",
+        "judgments/2013-*"
+      ],
+      "compile": {
+        "build": 4,
+        "status": "committed",
+        "seconds": 2.0,
+        "sources_new": 14,
+        "passages_extracted": 327,
+        "claims_new": 949,
+        "claims_retracted": 0,
+        "pages_written": 1010,
+        "page_sections_written": 203,
+        "pages_rerendered": 44,
+        "pages_checked_unchanged": 10,
+        "pages_untouched": 2278,
+        "usage": {
+          "provider_calls": 1528,
+          "llm_calls": 0,
+          "input_tokens": 613107,
+          "output_tokens": 467627,
+          "extraction_cache_hits": 0,
+          "calls_by_stage": {
+            "extract": 327,
+            "page": 1081,
+            "summary": 120
+          }
+        },
+        "operation_counts": {
+          "claim_changed": 1,
+          "claim_provenance_changed": 11,
+          "cutoff_page": 10,
+          "cutoff_section": 39,
+          "new_claim": 949,
+          "reconcile_entity": 1007,
+          "reextract": 327,
+          "regenerate_page": 1010,
+          "regenerate_section": 203,
+          "regenerate_summary": 3,
+          "rerender_index": 1,
+          "rerender_page": 44,
+          "source_new": 14,
+          "source_processed": 14
+        }
+      },
+      "after": {
+        "artifacts": {
+          "source": 17,
+          "claim": 4963,
+          "entity": 4001,
+          "index": 1,
+          "page": 4001,
+          "passage": 2438,
+          "relationship": 26868,
+          "summary": 3,
+          "edges": 123786
+        },
+        "pages": 4001,
+        "pages_with_history": 1530,
+        "conflicts_open": 0,
+        "differences_scoped": 0,
+        "watched": {
+          "Naz Foundation": {
+            "page": "page:nazfoundation",
+            "title": "Naz Foundation",
+            "lead": "Naz Foundation has 72 documented facts, most often alongside Delhi High Court. They are listed below in sections."
+          }
+        }
+      }
+    }
+  ]
+}

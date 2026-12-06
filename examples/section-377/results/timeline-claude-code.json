@@ -1,0 +1,343 @@
+{
+  "provider": "claude-code",
+  "model": "haiku",
+  "stages": [
+    {
+      "stage": "2009: Naz Foundation (Delhi High Court)",
+      "added": [
+        "judgments/2009-delhi-high-court-naz-foundation.md"
+      ],
+      "declared_past": [],
+      "compile": {
+        "build": 1,
+        "status": "committed",
+        "seconds": 741.3,
+        "sources_new": 1,
+        "passages_extracted": 63,
+        "claims_new": 1010,
+        "claims_retracted": 0,
+        "pages_written": 591,
+        "page_sections_written": 40,
+        "pages_rerendered": 0,
+        "pages_checked_unchanged": 0,
+        "pages_untouched": 0,
+        "usage": {
+          "provider_calls": 692,
+          "llm_calls": 692,
+          "input_tokens": 1015347,
+          "output_tokens": 518064,
+          "extraction_cache_hits": 181,
+          "calls_by_stage": {
+            "extract": 63,
+            "page": 602,
+            "summary": 27
+          }
+        },
+        "operation_counts": {
+          "cached_sentences_changed": 63,
+          "extraction_cache_hit": 181,
+          "new_claim": 1010,
+          "reconcile_entity": 591,
+          "reextract": 63,
+          "regenerate_page": 591,
+          "regenerate_section": 40,
+          "regenerate_summary": 1,
+          "rerender_index": 1,
+          "source_new": 1,
+          "source_processed": 1
+        }
+      },
+      "after": {
+        "artifacts": {
+          "source": 1,
+          "claim": 1010,
+          "entity": 591,
+          "index": 1,
+          "page": 591,
+          "passage": 244,
+          "relationship": 872,
+          "summary": 1,
+          "edges": 7967
+        },
+        "pages": 591,
+        "pages_with_history": 0,
+        "conflicts_open": 0,
+        "differences_scoped": 0,
+        "watched": {
+          "Section 377": {
+            "page": "page:rightsforallendingdiscriminationundersection377",
+            "title": "Rights for All: Ending Discrimination under Section 377",
+            "lead": "The report *Rights for All: Ending Discrimination under Section 377* was published in 2004 by Respondent No. 8. It is used to raise awareness of the negative impact of Section 377. The report is cited in the context of advocacy against the law's effects."
+          },
+          "Naz Foundation": {
+            "page": "page:nazfoundation",
+            "title": "Naz Foundation",
+            "lead": "The Naz Foundation case was a public interest writ petition, filed by the non-governmental organisation Naz Foundation, challenging the constitutional validity of Section 377 of the Indian Penal Code, 1860. The Delhi High Court decided the matter on 2 July 2009, and Chief Justice Ajit Prakash Shah wrote the judgment. The petitioner argued that the provision violated rights under Articles 14, 15, 19 and 21 of the Constitution."
+          },
+          "Supreme Court of India": {
+            "page": "page:supremecourtofindia",
+            "title": "Supreme Court of India",
+            "lead": "The Supreme Court of India has recognized a right to privacy and a right to health, both derived from provisions of the Indian Constitution rather than express text. The Court has also drawn on US case law in its privacy decisions. The court's procedural handling of one civil appeal is also recorded."
+          }
+        }
+      }
+    },
+    {
+      "stage": "2013: Koushal (Supreme Court) reverses Naz",
+      "added": [
+        "judgments/2013-supreme-court-koushal.md"
+      ],
+      "declared_past": [
+        "judgments/2009-*"
+      ],
+      "compile": {
+        "build": 2,
+        "status": "committed",
+        "seconds": 905.5,
+        "sources_new": 1,
+        "passages_extracted": 92,
+        "claims_new": 1364,
+        "claims_retracted": 0,
+        "pages_written": 744,
+        "page_sections_written": 56,
+        "pages_rerendered": 412,
+        "pages_checked_unchanged": 0,
+        "pages_untouched": 0,
+        "usage": {
+          "provider_calls": 888,
+          "llm_calls": 888,
+          "input_tokens": 1340960,
+          "output_tokens": 701135,
+          "extraction_cache_hits": 256,
+          "calls_by_stage": {
+            "extract": 92,
+            "page": 759,
+            "summary": 37
+          }
+        },
+        "operation_counts": {
+          "cached_sentences_changed": 92,
+          "claim_changed": 5,
+          "claim_provenance_changed": 14,
+          "extraction_cache_hit": 256,
+          "new_claim": 1364,
+          "reconcile_entity": 738,
+          "reextract": 92,
+          "regenerate_page": 744,
+          "regenerate_section": 56,
+          "regenerate_summary": 1,
+          "rerender_index": 1,
+          "rerender_page": 412,
+          "source_new": 1,
+          "source_processed": 1
+        }
+      },
+      "after": {
+        "artifacts": {
+          "source": 2,
+          "claim": 2374,
+          "entity": 1156,
+          "index": 1,
+          "page": 1156,
+          "passage": 592,
+          "relationship": 2112,
+          "summary": 1,
+          "edges": 18621
+        },
+        "pages": 1156,
+        "pages_with_history": 587,
+        "conflicts_open": 0,
+        "differences_scoped": 0,
+        "watched": {
+          "Section 377": {
+            "page": "page:rightsforallendingdiscriminationundersection377",
+            "title": "Rights for All: Ending Discrimination under Section 377",
+            "lead": "No current source describes Rights for All: Ending Discrimination under Section 377. What earlier sources recorded is listed under History."
+          },
+          "Naz Foundation": {
+            "page": "page:nazfoundation",
+            "title": "Naz Foundation",
+            "lead": "NAZ Foundation is a non-governmental organisation registered under the Societies Registration Act, 1860, and works in HIV/AIDS intervention and prevention. It filed a public interest writ petition in the Delhi High Court challenging the constitutional validity of Section 377 of the Indian Penal Code, 1860. The matter later reached the Supreme Court, where NAZ Foundation is respondent No. 1 in the appeals."
+          },
+          "Supreme Court of India": {
+            "page": "page:supremecourtofindia",
+            "title": "Supreme Court of India",
+            "lead": "The Supreme Court of India has ruled on constitutional and statutory challenges, including challenges to provisions of the Indian Succession Act, the Foreign Exchange Regulation Act, 1973, and the Indian Penal Code. The Court's power to declare laws void extends to laws enacted both before and after the Constitution. This page summarizes the cases and principles in the available claims."
+          }
+        }
+      }
+    },
+    {
+      "stage": "2018: Navtej Singh Johar (Supreme Court, five judges) overrules Koushal",
+      "added": [
+        "judgments/2018-supreme-court-navtej-singh-johar.md"
+      ],
+      "declared_past": [
+        "judgments/2009-*",
+        "judgments/2013-*"
+      ],
+      "compile": {
+        "build": 3,
+        "status": "committed",
+        "seconds": 3745.6,
+        "sources_new": 1,
+        "passages_extracted": 1519,
+        "claims_new": 4857,
+        "claims_retracted": 0,
+        "pages_written": 2003,
+        "page_sections_written": 230,
+        "pages_rerendered": 511,
+        "pages_checked_unchanged": 285,
+        "pages_untouched": 0,
+        "usage": {
+          "provider_calls": 3733,
+          "llm_calls": 3733,
+          "input_tokens": 6854182,
+          "output_tokens": 3093893,
+          "extraction_cache_hits": 0,
+          "calls_by_stage": {
+            "extract": 1519,
+            "page": 2124,
+            "summary": 90
+          }
+        },
+        "operation_counts": {
+          "claim_changed": 9,
+          "claim_provenance_changed": 16,
+          "cutoff_page": 285,
+          "new_claim": 4857,
+          "reconcile_entity": 2001,
+          "reextract": 1519,
+          "regenerate_page": 2003,
+          "regenerate_section": 230,
+          "regenerate_summary": 1,
+          "rerender_index": 1,
+          "rerender_page": 511,
+          "source_new": 1,
+          "source_processed": 1
+        }
+      },
+      "after": {
+        "artifacts": {
+          "source": 3,
+          "claim": 7231,
+          "entity": 2799,
+          "index": 1,
+          "page": 2799,
+          "passage": 2111,
+          "relationship": 5948,
+          "summary": 1,
+          "edges": 54708
+        },
+        "pages": 2799,
+        "pages_with_history": 1153,
+        "conflicts_open": 0,
+        "differences_scoped": 1,
+        "watched": {
+          "Section 377": {
+            "page": "page:rightsforallendingdiscriminationundersection377",
+            "title": "Rights for All: Ending Discrimination under Section 377",
+            "lead": "No current source describes Rights for All: Ending Discrimination under Section 377. What earlier sources recorded is listed under History."
+          },
+          "Naz Foundation": {
+            "page": "page:koushalvsnazfoundation",
+            "title": "Koushal vs Naz Foundation",
+            "lead": "Gautam Bhatia wrote the article \"The Unbearable Wrongness of Koushal vs Naz Foundation\". It was published in 2013 in *Indian Constitutional Law and Philosophy*."
+          },
+          "Supreme Court of India": {
+            "page": "page:supremecourtofindia",
+            "title": "Supreme Court of India",
+            "lead": "Supreme Court of India has 125 documented facts, most often alongside Navtej Singh Johar v. Union of India. They are listed below in sections."
+          }
+        }
+      }
+    },
+    {
+      "stage": "Commentary: Wikipedia and articles",
+      "added": [
+        "wikipedia/",
+        "articles/"
+      ],
+      "declared_past": [
+        "judgments/2009-*",
+        "judgments/2013-*"
+      ],
+      "compile": {
+        "build": 4,
+        "status": "committed",
+        "seconds": 1941.8,
+        "sources_new": 14,
+        "passages_extracted": 327,
+        "claims_new": 1816,
+        "claims_retracted": 0,
+        "pages_written": 967,
+        "page_sections_written": 219,
+        "pages_rerendered": 7,
+        "pages_checked_unchanged": 2,
+        "pages_untouched": 1823,
+        "usage": {
+          "provider_calls": 1491,
+          "llm_calls": 1491,
+          "input_tokens": 2819407,
+          "output_tokens": 1436705,
+          "extraction_cache_hits": 0,
+          "calls_by_stage": {
+            "extract": 327,
+            "page": 1073,
+            "summary": 91
+          }
+        },
+        "operation_counts": {
+          "claim_changed": 1,
+          "claim_provenance_changed": 4,
+          "cutoff_page": 2,
+          "cutoff_section": 81,
+          "new_claim": 1816,
+          "reconcile_entity": 967,
+          "reextract": 327,
+          "regenerate_page": 967,
+          "regenerate_section": 219,
+          "regenerate_summary": 3,
+          "rerender_index": 1,
+          "rerender_page": 7,
+          "source_new": 14,
+          "source_processed": 14
+        }
+      },
+      "after": {
+        "artifacts": {
+          "source": 17,
+          "claim": 9047,
+          "entity": 3514,
+          "index": 1,
+          "page": 3514,
+          "passage": 2438,
+          "relationship": 7493,
+          "summary": 3,
+          "edges": 68273
+        },
+        "pages": 3514,
+        "pages_with_history": 1153,
+        "conflicts_open": 0,
+        "differences_scoped": 2,
+        "watched": {
+          "Section 377": {
+            "page": "page:indianpenalcodesection377",
+            "title": "Indian Penal Code Section 377",
+            "lead": "Indian Penal Code Section 377 is used to convict non-consensual sexual activities among homosexuals, according to a Supreme Court of India judgement since 2018. The stated penalty is a minimum of ten years' imprisonment, which may be extended to life imprisonment."
+          },
+          "Naz Foundation": {
+            "page": "page:koushalvnazfoundation",
+            "title": "Koushal v Naz Foundation",
+            "lead": "The Supreme Court's decision in *Koushal v Naz Foundation* is described as a grievous error committed five years before the relevant passage was written. The Court is also described as having atoned for that error."
+          },
+          "Supreme Court of India": {
+            "page": "page:supremecourtofindia",
+            "title": "Supreme Court of India",
+            "lead": "Supreme Court of India has 251 documented facts, most often alongside Navtej Singh Johar v. Union of India. They are listed below in sections."
+          }
+        }
+      }
+    }
+  ]
+}

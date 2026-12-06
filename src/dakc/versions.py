@@ -16,8 +16,9 @@ A store whose builds predate this mechanism has no recorded versions and is
 treated as outdated in every layer.
 """
 
-PARSER = "parse/4"  # 2: Markdown tables parsed, one labelled block per row; 3: re-parsing refreshes the heading of unchanged passages;
-# 4: the HTML comments written after a Markdown sentence are kept as passage metadata (refs). The rules of
+PARSER = "parse/5"  # 2: Markdown tables parsed, one labelled block per row; 3: re-parsing refreshes the heading of unchanged passages;
+# 4: the HTML comments written after a Markdown sentence are kept as passage metadata (refs); 5: PDFs are read as
+# paragraphs with headings, without running headers, footers and page numbers, and scanned pages with OCR. The rules of
 # split_sentences are part of this layer: changing them is a parser change (and, since claim evidence is
 # stored as sentence indices, a claim-identity change too, so claims are re-derived from the cache).
 CLAIM_IDENTITY = "claim-id/2"
@@ -27,9 +28,15 @@ SUMMARY = "summary/2"  # 2: topics with more than 64 pages are summarized hierar
 PAGE = "page/2"  # 2: entity pages with more than 64 claims are written in sections grouped by source
 
 
-def current() -> dict[str, str]:
+def parser_version(parse_key: str = "") -> str:
+    """The parser version a build records: :data:`PARSER` and, when given, the OCR setup
+    (``ParseOptions.key()``), so changing ``[parsing]`` or installing Tesseract re-reads sources."""
+    return f"{PARSER} {parse_key}" if parse_key else PARSER
+
+
+def current(parse_key: str = "") -> dict[str, str]:
     return {
-        "parser": PARSER,
+        "parser": parser_version(parse_key),
         "claim_identity": CLAIM_IDENTITY,
         "entity_resolution": ENTITY_RESOLUTION,
         "render": RENDER,

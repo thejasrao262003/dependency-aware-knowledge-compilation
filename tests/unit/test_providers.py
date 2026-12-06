@@ -193,3 +193,18 @@ def test_invalid_json_is_repaired_once_and_counted():
     assert (res.input_tokens, res.output_tokens) == (22, 14)
     with pytest.raises(ProviderError):
         LLMExtractor(fake_openai(lambda r: chat_response('{"claims": [oops]}'))).extract("x")
+
+
+def test_the_llm_extractor_is_given_the_heading_path():
+    seen = {}
+
+    def handler(request: httpx.Request):
+        seen["user"] = json.loads(request.content)["messages"][1]["content"]
+        return chat_response('{"claims": []}')
+
+    ex = LLMExtractor(fake_openai(handler))
+    assert ex.reads_heading
+    ex.extract("This Court reads down the provision.", heading="Navtej Singh Johar v. Union of India > Opinion of Indu Malhotra, J.")
+    assert seen["user"].startswith("Heading path: Navtej Singh Johar v. Union of India > Opinion of Indu Malhotra, J.\n\n")
+    ex.extract("This Court reads down the provision.")
+    assert seen["user"].startswith("Passage (numbered sentences):")

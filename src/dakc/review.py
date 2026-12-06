@@ -113,7 +113,7 @@ def _compile(store: Store, ws: Workspace, sources: SourceSet):
     return Compiler(store, make_provider("mock"), sources, aliases=ws.config.alias_map,
                     config_fingerprint=ws.config.fingerprint, provenance=ws.config.provenance,
                     conflict_rules=ws.config.conflict_rules, conflicts_accepted=set(ws.config.accepted_conflicts),
-                    jobs=1, acquire_lock=False).run()[0]
+                    jobs=1, acquire_lock=False, parse_options=ws.parse_options).run()[0]
 
 
 def _claim_text(store: Store, cid: str, at_build: int) -> tuple[str, list[str]]:

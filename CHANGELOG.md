@@ -1,5 +1,127 @@
 # Changelog
 
+## v0.9.0: a hearing desk for court judgments, PDFs read as paragraphs, OCR and the claim check
+
+### Added
+
+- **The hearing desk** at `/legal` in `dakc serve`: a separate interface for a lawyer
+  preparing a hearing from a knowledge base of court judgments. The developer UI at `/ui`
+  is unchanged.
+  - **Matter file.** The judgments in the record, how each stands today, its bench and
+    opinions. Standing comes from the `[[conflicts.scope]]` rules.
+  - **Precedents.** A table of every cited authority against the judgments that cite
+    it, grouped by jurisdiction, and how each judgment treats it (overruled, reversed,
+    doubted, distinguished, relied on, referred to). Above the table, the line of
+    authority between the judgments in the record.
+  - **Find authority.** Search the verbatim sentences, grouped as law, other courts'
+    holdings, history, submissions and commentary. Each result has a citation with the
+    court's own paragraph number.
+  - Also: submissions against the findings that answer them, provisions (Articles and
+    Sections with their statute), each judge's opinions, weak points (authorities later
+    overruled or doubted), what changed since a build, and a hearing brief that exports
+    to Markdown or prints.
+  - Treatment, kind, year and jurisdiction are inferred, and are labelled so. What you
+    copy is always the source sentence.
+- **Model readings for the hearing desk** (`[legal]`, `dakc legal`). With an LLM provider,
+  the model reads each statement's kind (holding, observation, submission, view, plain
+  statement), who it attributes the view to, whose decision it reports, and how it treats
+  each case it names. Without one, the wording rules read them, as before.
+  - `heuristics = "auto"` (default) uses the model when the provider is an LLM provider;
+    `"llm"` always (an error without an LLM provider); `"rules"` never. `provider` picks
+    another provider for the readings only; `batch` and `max_calls` bound the calls.
+  - `dakc serve` reads what the model has not read yet in the background after start-up;
+    until then, a statement shows its reading by wording. `dakc legal` does it on the
+    command line, and `dakc legal --dry-run` counts the calls first. On the Section 377
+    example with Claude Haiku: 6,363 statements in 539 calls.
+  - Readings are cached in `.dakc/legal-readings.db` by statement, model and prompt, so
+    each statement is paid for once. A changed statement is read again.
+  - A failed call or an unusable answer leaves those statements to the wording rules.
+  - Each card in the API says how it was read (`read_by`: `model` or `wording`), and
+    `/legal/api/matter` reports the counts and the progress of a running pass.
+- **PDFs read as paragraphs.** Lines are joined into paragraphs; a word hyphenated at a
+  line break is rejoined; a paragraph cut by a column or page break is one passage.
+  Running headers, footers and page numbers are dropped. Text set clearly larger than the
+  body becomes a heading, and passages carry their heading path as in Markdown.
+  - Double-spaced filings, where every line is a block of its own, are joined by the
+    usual line gap; footnotes in smaller type are kept apart from the text around them.
+  - On the Supreme Court's 495-page PDF of *Navtej Singh Johar v. Union of India*
+    (2018): 8,023 passages before, 83% of them ending mid-sentence; 1,736 now, 14%. An
+    LLM provider makes 4.6 times fewer extraction calls and reads whole sentences.
+- **OCR for scanned PDF pages**, configured in `[parsing]`:
+  - `ocr = "auto"` (default) reads pages without a text layer; `"always"` every page;
+    `"off"` none.
+  - `ocr_engine = "tesseract"` (default, local, free), `"apple"` (Apple Vision on macOS,
+    local, free, `pip install 'dakc[apple-ocr]'`) or `"google"` (Cloud Vision
+    `DOCUMENT_TEXT_DETECTION`, API key from `GOOGLE_API_KEY`, billed per page).
+  - On Navtej pages scanned at 200 dpi, straight and 2 or 4 degrees askew, Apple Vision's
+    text matched the PDF's text layer at 99.7%, Tesseract's at 98.9 to 99.5%.
+  - OCR text is cached in `.dakc/ocr` by file, page and settings.
+  - Without Tesseract, scanned pages are skipped and the compile report names them.
+  - A page OCR fails to read fails the compile; nothing is committed.
+
+- **The claim check** (`[check]`, `pip install 'dakc[check]'`). A local fact-checking
+  model (MiniCheck, Flan-T5-Large) scores every extracted claim against the sentences it
+  cites:
+  - A claim its whole passage does not support is rejected (`claim_rejected`).
+  - A claim the passage supports but its cited sentences do not gets the missing sentence
+    as evidence (`claim_evidence_widened`), so `trace` shows everything it rests on.
+  - Runs on CPU, Apple silicon (`mps`) or CUDA; nothing leaves the machine.
+  - Verdicts are cached. Turning the check on or off re-checks passages without
+    extracting them again, so no LLM call is re-paid; `dakc status` reports the change.
+  - On 106 Claude Haiku claims from 20 passages of the Section 377 judgments, it rejected
+    5. Three were real errors (an invented attribution, an empty claim, a garbled maxim);
+    two were paraphrased constitutional provisions it scored too low.
+
+- **`dakc aliases`** (and `kb.alias_suggestions()`): entity names that likely mean the
+  same thing, as an `[aliases]` table to paste into `dakc.toml`. Nothing is merged until
+  you add the lines. It suggests a qualifier after a specific name ("Section 377",
+  "Section 377 IPC", "Section 377 of the Indian Penal Code"), an adjective for an "of"
+  phrase ("Indian Constitution", "Constitution of India") and an acronym for words ("US
+  Supreme Court", "United States Supreme Court"). It leaves out look-alikes: a name whose
+  qualifiers disagree ("Supreme Court" of India, of Nepal), an acronym that stands for two
+  things here ("ECHR"), a common noun narrowed by "of", a case name ("X v. Y") and names
+  with different years ("Penal Code of 1837", "Penal Code, 1860"). On the 3,514 entities
+  Claude Haiku extracted from the Section 377 example, it found 94 groups.
+
+### Changed
+
+- **Parser version `parse/5`.** Every source is parsed again once after upgrading.
+  - PDFs read differently: their passages change, so with an LLM provider their passages
+    are extracted again.
+  - Markdown, HTML, text and JSON passages keep their ids. Their claims are derived again
+    from the extraction cache, so claim evidence follows the new sentence split. Only a
+    passage whose cited sentences are now split differently is extracted again.
+- **After any parser change, kept passages re-derive their claims from the cache.**
+  Before, a passage kept across a parser change kept sentence indices from the old split.
+  A cached extraction that cites a sentence the passage no longer has is extracted again.
+- **Sentences are no longer split after abbreviations or initials** ("Naz Foundation v.
+  Government of NCT of Delhi", "Criminal Appeal No. 10972", "517 U.S. 620", "pp. 10",
+  "G.S. Singhvi"), and a paragraph number ("15.") stays with the sentence it numbers. In
+  the Section 377 corpus, 1,695 of 9,092 split sentences (19%) were fragments of this kind. Part
+  of `parse/5`: claim evidence and sentence reuse follow the new sentences.
+- **The OCR setup is recorded with the parser version** (`parse/5 ocr=auto:tesseract-5.5.2:eng:300`).
+  Installing or upgrading Tesseract, or changing `[parsing]`, re-reads PDFs only;
+  `dakc status` reports it as "OCR setup changed".
+- **LLM extraction keeps who said it.** A claim from a sentence that reports what a
+  person, court, organization or document said, held or argued names them ("The court
+  held that ..."); a reported view or a quotation is no longer stated as plain fact.
+  Facts the passage states as settled stay plain, so they still match the same fact in
+  other documents.
+  - The LLM extractor is given the passage's heading path ("Navtej Singh Johar v. Union
+    of India > Opinion of R.F. Nariman, J."), so it knows whose opinion or submissions a
+    passage is and what "this Court" or "the Act" refers to.
+  - Measured with Claude Haiku: on 20 passages of the Naz Foundation judgment, the
+    share of claims that name who said them rose from 30% to 46%. On 20 passages of the
+    three judgments, it rose from 60% to 76% with the heading path. No passage lost all
+    its claims.
+  - The prompt is part of the extractor's fingerprint: with an LLM provider, every
+    passage is extracted again once after upgrading.
+- **Extractors can read the heading path.** An extractor with `reads_heading = True`
+  is called with `heading=`; its cache entries are keyed on the heading too, and a
+  heading inserted or renamed above a passage extracts that passage again (so an
+  incremental build still equals a full one). Other extractors, including the
+  heuristic one, behave as before: a heading change re-extracts nothing.
+
 ## v0.8.0: receipts, history, a self-repairing wiki and a public client factory
 
 ### Added

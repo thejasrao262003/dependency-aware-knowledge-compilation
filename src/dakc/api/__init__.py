@@ -153,6 +153,9 @@ def create_app(root: Path) -> FastAPI:
     def root():
         return RedirectResponse("/ui/")
 
+    from dakc.api.legal import mount_legal
+
+    mount_legal(app, open_kb, ws)  # the hearing desk for legal practitioners, at /legal
     app.mount("/ui", StaticFiles(directory=STATIC, html=True), name="ui")
 
     _ = HTTPException  # re-exported for callers that extend the app

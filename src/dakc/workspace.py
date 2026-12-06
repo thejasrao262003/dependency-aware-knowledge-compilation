@@ -28,6 +28,9 @@ class Config:
     sources: list[dict[str, Any]] = field(default_factory=list)  # [[sources]] tables (RFC 0001); empty: source_dir
     publishers: list[dict[str, Any]] = field(default_factory=list)  # [[publishers]] tables (RFC 0001)
     conflicts: dict[str, Any] = field(default_factory=dict)  # [conflicts]: scope rules and accepted findings (RFC 0002)
+    parsing: dict[str, Any] = field(default_factory=dict)  # [parsing]: how PDFs are read, OCR (dakc.parsing.pdf)
+    check: dict[str, Any] = field(default_factory=dict)  # [check]: the claim check (dakc.providers.check); off when absent
+    legal: dict[str, Any] = field(default_factory=dict)  # [legal]: how the hearing desk reads statements (dakc.legal_readings)
 
     @property
     def conflict_rules(self) -> list:
@@ -101,6 +104,32 @@ class Config:
             '# path = "plugins"                     # relative to this file',
             "",
 
+            "# How PDFs are read. Scanned pages (no text layer) are read with OCR: Tesseract by default",
+            "# (brew install tesseract / apt install tesseract-ocr), or Google Cloud Vision (GOOGLE_API_KEY,",
+            "# billed per page; page images are sent to Google).",
+            "# [parsing]",
+            '# ocr = "auto"                         # auto: pages without a text layer | always | off',
+            '# ocr_engine = "tesseract"             # or "apple" (macOS, pip install dakc[apple-ocr]) or "google"',
+            '# ocr_languages = "eng"                # Tesseract language codes, e.g. "eng+hin"',
+            "",
+            "# Check every extracted claim against the sentences it cites, with a local fact-checking",
+            "# model (MiniCheck; pip install 'dakc[check]'). Claims their passage does not support are",
+            "# rejected; claims that need more sentences than they cite get them as evidence.",
+            "# [check]",
+            '# model = "minicheck-flan-t5-large"',
+            "# threshold = 0.5",
+            '# device = "auto"                      # auto | cpu | mps (Apple silicon) | cuda',
+            "",
+            "# The hearing desk (`dakc serve`, /legal) reads each statement's kind (holding, submission, ...),",
+            "# speaker and treatment of cases. With an LLM provider it asks the model, once per statement",
+            "# (cached in .dakc/legal-readings.db; `dakc legal --dry-run` counts the calls); otherwise, or",
+            "# where the model failed, it reads them from the wording.",
+            "# [legal]",
+            '# heuristics = "auto"                  # auto: the model with an LLM provider | llm | rules',
+            '# provider = "claude-code"             # another provider for these readings',
+            "# batch = 12                           # statements per model call",
+            "# max_calls = 0                        # model calls per run; 0: no limit",
+            "",
             "# More sources, or other kinds of source (docs/rfcs/0001-sources-and-publishers.md).",
             "# Without [[sources]], source_dir above is the only source.",
             "# [[sources]]",
@@ -170,6 +199,9 @@ class Workspace:
             sources=[dict(t) for t in data.get("sources", [])],
             publishers=[dict(t) for t in data.get("publishers", [])],
             conflicts=dict(data.get("conflicts", {})),
+            parsing=dict(data.get("parsing", {})),
+            check=dict(data.get("check", {})),
+            legal=dict(data.get("legal", {})),
         )
         return cls(root, cfg)
 
@@ -187,6 +219,17 @@ class Workspace:
     @property
     def state_dir(self) -> Path:
         return self.root / STATE_DIR
+
+    @property
+    def parse_options(self):
+        """``[parsing]`` as :class:`dakc.parsing.ParseOptions`, with OCR text cached in ``.dakc/ocr``."""
+        from dakc.errors import InvalidArgument
+        from dakc.parsing import ParseOptions
+
+        try:
+            return ParseOptions.from_config(self.config.parsing, cache_dir=self.state_dir / "ocr")
+        except (TypeError, ValueError) as exc:
+            raise InvalidArgument(f"{CONFIG_NAME}: {exc}") from exc
 
     @property
     def db_path(self) -> Path:
@@ -229,4 +272,13 @@ class Workspace:
         options = {} if name in ("heuristic", "mock") else dict(self.config.provider_options.get(name, {}))
         if name == "custom" and options.get("path"):
             options["path"] = str((self.root / options["path"]).resolve())
-        return make_provider(name, options)
+        bundle = make_provider(name, options)
+        if self.config.check:
+            from dakc.errors import InvalidArgument
+            from dakc.providers.check import make_checker
+
+            try:
+                bundle.checker = make_checker(self.config.check)
+            except (TypeError, ValueError) as exc:
+                raise InvalidArgument(f"{CONFIG_NAME}: {exc}") from exc
+        return bundle

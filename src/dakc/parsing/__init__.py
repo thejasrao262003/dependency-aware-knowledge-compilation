@@ -1,6 +1,7 @@
 """Turn source files into ordered text blocks, and text into sentences.
 
-Supported: Markdown, plain text, HTML, JSON and PDF (PyMuPDF, optional extra).
+Supported: Markdown, plain text, HTML, JSON and PDF (PyMuPDF, optional extra; paragraphs,
+headings and OCR of scanned pages are in :mod:`dakc.parsing.pdf`).
 Each parser returns blocks in document order. Headings are kept as context but
 are not passages; code blocks are dropped (they are not prose claims). Markdown
 table rows become one block each, with every cell labelled by its column header
@@ -22,6 +23,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 from dakc.hashing import h, normalize_text
+from dakc.parsing.pdf import OCRError, ParseOptions
+
+__all__ = ["Block", "OCRError", "ParseError", "ParseOptions", "ParsedDocument", "parse_bytes", "source_type_for",
+           "split_sentences"]
 
 SUFFIX_TYPES = {
     ".md": "markdown",
@@ -55,6 +60,9 @@ class Block:
 class ParsedDocument:
     source_type: str
     blocks: tuple[Block, ...]
+    # Notes for the compile report, e.g. scanned pages skipped because Tesseract is not
+    # installed. Not part of any hash.
+    warnings: tuple[str, ...] = ()
 
     @property
     def body_blocks(self) -> tuple[Block, ...]:
@@ -70,13 +78,21 @@ def source_type_for(path: Path) -> str | None:
     return SUFFIX_TYPES.get(path.suffix.lower())
 
 
-def parse_bytes(raw: bytes, source_type: str) -> ParsedDocument:
-    try:
-        parser = _PARSERS[source_type]
-    except KeyError as exc:
-        raise ParseError(f"unsupported source type {source_type!r}") from exc
-    blocks = [Block(normalize_text(b.text), b.kind, b.heading, b.refs) for b in parser(raw)]
-    return ParsedDocument(source_type, tuple(b for b in blocks if b.text))
+def parse_bytes(raw: bytes, source_type: str, options: ParseOptions | None = None) -> ParsedDocument:
+    """The blocks of one source. ``options`` (``[parsing]``) only change how PDFs are read.
+    Raises :class:`ParseError` for a document that cannot be parsed, and :class:`OCRError`
+    when OCR fails on a page that needs it."""
+    warnings: list[str] = []
+    if source_type == "pdf":
+        parsed = _parse_pdf(raw, options or ParseOptions(), warnings)
+    else:
+        try:
+            parser = _PARSERS[source_type]
+        except KeyError as exc:
+            raise ParseError(f"unsupported source type {source_type!r}") from exc
+        parsed = parser(raw)
+    blocks = [Block(normalize_text(b.text), b.kind, b.heading, b.refs) for b in parsed]
+    return ParsedDocument(source_type, tuple(b for b in blocks if b.text), tuple(warnings))
 
 
 # --------------------------------------------------------------------------- #
@@ -84,18 +100,45 @@ def parse_bytes(raw: bytes, source_type: str) -> ParsedDocument:
 # --------------------------------------------------------------------------- #
 
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
+# A period that ends one of these does not end the sentence ("Naz Foundation v. Government
+# of NCT of Delhi", "Writ Petition No. 7455", "Vol. 2", "pp. 10-12", "e.g. Kafka").
+_ABBREVIATIONS = frozenset(
+    "v vs no nos vol vols mr mrs ms dr prof hon smt shri sh ors anr retd p pp para paras art arts sec secs "
+    "cl co ltd inc corp st jr sr cf viz eg ie ed eds al govt ch fig figs supp edn approx rs nr".split())
+_LAST_WORD = re.compile(r"(?<![A-Za-z0-9.])([A-Za-z][A-Za-z.]*)\.$")
+_INITIALS = re.compile(r"^(?:[A-Z]\.)*[A-Z]$")  # "S", "K.S", "U.S", "G.S"
+_NUMBERING = re.compile(r"^\(?(?:\d{1,3}|[ivxlc]{1,6}|[a-z])[.)]$", re.I)  # "15.", "(iv)", "b)"
 
 
 def split_sentences(text: str) -> list[str]:
     """Split text into sentences: after ``.``, ``!`` or ``?`` and whitespace, before an
-    uppercase letter, a digit, a quote or an opening bracket. Deterministic and
-    language-agnostic on purpose: claim evidence, sentence reuse and comment refs are
-    all indices into this list, so every part of DAKC must split the same way.
+    uppercase letter, a digit, a quote or an opening bracket; but not after a common
+    abbreviation ("v.", "No.", "Vol.", "pp.", "e.g.") or initials ("S.", "U.S."), and a
+    paragraph number ("15.") stays with the sentence it numbers. Deterministic on
+    purpose: claim evidence, sentence reuse and comment refs are all indices into this
+    list, so every part of DAKC must split the same way.
 
     Part of the public API since 0.8; the splitting rules are versioned by PARSER
     (:data:`dakc.versions.PARSER`).
     """
-    return [s.strip() for s in _SENT_SPLIT.split(text) if s.strip()]
+    out: list[str] = []
+    start = 0
+    for m in _SENT_SPLIT.finditer(text):
+        word = _LAST_WORD.search(text, start, m.start())
+        if word and (word.group(1).replace(".", "").casefold() in _ABBREVIATIONS or _INITIALS.match(word.group(1))):
+            continue
+        out.append(text[start:m.start()].strip())
+        start = m.end()
+    out.append(text[start:].strip())
+    sentences: list[str] = []
+    for s in out:
+        if not s:
+            continue
+        if sentences and _NUMBERING.match(sentences[-1]):
+            sentences[-1] = f"{sentences[-1]} {s}"
+        else:
+            sentences.append(s)
+    return sentences
 
 
 # --------------------------------------------------------------------------- #
@@ -287,18 +330,21 @@ def _parse_json(raw: bytes) -> list[Block]:
     return blocks
 
 
-def _parse_pdf(raw: bytes) -> list[Block]:
+def _parse_pdf(raw: bytes, options: ParseOptions, warnings: list[str]) -> list[Block]:
     try:
-        import pymupdf  # PyMuPDF >= 1.24
+        import pymupdf  # noqa: F401  PyMuPDF >= 1.24
     except ImportError as exc:  # pragma: no cover - depends on optional extra
         raise ParseError("PDF support requires the 'pdf' extra: pip install 'dakc[pdf]'") from exc
-    blocks: list[Block] = []
-    with pymupdf.open(stream=raw, filetype="pdf") as doc:
-        for page_no, page in enumerate(doc, start=1):
-            for b in page.get_text("blocks", sort=True):
-                if b[6] == 0 and b[4].strip():  # text block
-                    blocks.append(Block(b[4], "pdf_block", f"page {page_no}"))
-    return blocks
+    from dakc.parsing.pdf import parse_pdf
+
+    try:
+        blocks, notes = parse_pdf(raw, options)
+    except OCRError:
+        raise
+    except Exception as exc:  # a damaged or encrypted file
+        raise ParseError(f"cannot read the PDF: {type(exc).__name__}: {exc}") from exc
+    warnings.extend(notes)
+    return [Block(text, kind, heading) for text, kind, heading in blocks]
 
 
 _PARSERS = {
@@ -306,5 +352,4 @@ _PARSERS = {
     "text": _parse_text,
     "html": _parse_html,
     "json": _parse_json,
-    "pdf": _parse_pdf,
 }

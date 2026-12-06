@@ -285,7 +285,13 @@ def test_cli_legal(tmp_path):
     assert "0 to read" in runner.invoke(app, ["legal", "-w", str(tmp_path)]).output
     (tmp_path / "dakc.toml").write_text('[dakc]\nsource_dir = "knowledge"\n\n[legal]\nheuristics = "llm"\n', encoding="utf-8")
     r = runner.invoke(app, ["legal", "-w", str(tmp_path)])
-    assert r.exit_code == 2 and "needs an LLM provider" in r.output
+    assert r.exit_code == 2 and '[legal] heuristics = "llm" needs an LLM provider' in r.output
+    (tmp_path / "dakc.toml").write_text('[dakc]\nsource_dir = "knowledge"\n', encoding="utf-8")
+    r = runner.invoke(app, ["legal", "-w", str(tmp_path)])
+    assert r.exit_code == 0 and "[legal] heuristics = auto" in r.output
+    (tmp_path / "dakc.toml").write_text('[dakc]\nsource_dir = "knowledge"\n\n[legal]\nheuristics = "often"\n', encoding="utf-8")
+    r = runner.invoke(app, ["legal", "-w", str(tmp_path)])
+    assert r.exit_code == 2 and "[legal] heuristics must be one of" in r.output
 
 
 def test_api_reports_how_statements_were_read(tmp_path):

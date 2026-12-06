@@ -724,10 +724,10 @@ def legal_cmd(
         try:
             settings = Settings.of(kb.workspace)
         except (TypeError, ValueError) as exc:
-            err.print(f"[red]error:[/red] {CONFIG_NAME}: {exc}")
+            err.print(f"[red]error:[/red] {CONFIG_NAME}: {escape(str(exc))}")
             raise typer.Exit(2) from exc
         if settings.note:
-            err.print(f"[red]error:[/red] {settings.note}")
+            err.print(f"[red]error:[/red] {escape(settings.note)}")
             raise typer.Exit(2)
         if settings.mode != "llm":
             res = read(kb, settings, dry_run=True)
@@ -735,11 +735,11 @@ def legal_cmd(
                 _emit_json(res)
             else:
                 console.print(f"Hearing desk readings: by wording (provider {kb.workspace.config.provider}; "
-                              f"[legal] heuristics = {settings.configured}). {res['statements']} statements; nothing to read.")
+                              f"\\[legal] heuristics = {settings.configured}). {res['statements']} statements; nothing to read.")
             return
         plan = read(kb, settings, dry_run=True)
         if not as_json:
-            console.print(f"Hearing desk readings: by the model ({settings.provider}). {plan['statements']} statements, "
+            console.print(f"Hearing desk readings: by the model ({escape(settings.provider)}). {plan['statements']} statements, "
                           f"{plan['by_model']} already read, {plan['pending']} to read in {plan['calls_planned']} call(s).")
         if dry_run or not plan["calls_planned"]:
             if as_json:
@@ -759,7 +759,7 @@ def legal_cmd(
                       f"({res['input_tokens']:,} input, {res['output_tokens']:,} output tokens).")
         if res["failed"]:
             console.print(f"{res['failed']} statement(s) keep their reading by wording"
-                          + (f"; first error: {res['errors'][0]}" if res["errors"] else "") + ". Run again to retry them.")
+                          + (f"; first error: {escape(res['errors'][0])}" if res["errors"] else "") + ". Run again to retry them.")
 
 
 @app.command(name="mcp")

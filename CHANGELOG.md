@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Square brackets print as written in the CLI.** Text from documents, paths and error
+  messages went through the console's style markup: "[2018] 10 SCC 1" lost its
+  bracketed part, a sentence containing "[/b]" crashed `trace`, `graph` and `explain`, and
+  errors such as "[provider.openrouter] needs a model" lost their first word. All of it is
+  escaped now.
+- **A misconfigured provider is an error message, not a traceback.** `dakc compile` with a
+  provider that cannot be built (no model, a missing key) exits with status 2 and says why.
+
 ## v0.9.0: a hearing desk for court judgments, PDFs read as paragraphs, OCR and the claim check
 
 ### Added

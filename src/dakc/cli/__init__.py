@@ -23,6 +23,7 @@ from dakc.compiler import STRATEGIES
 from dakc.errors import BuildLocked, CompileFailed, CostNotAllowed, DakcError
 from dakc.invalidation import projection_lines, render
 from dakc.kb import KnowledgeBase
+from dakc.providers import ProviderError
 from dakc.workspace import CONFIG_NAME, Workspace
 
 app = typer.Typer(
@@ -43,7 +44,7 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 def _require_loopback(host: str) -> None:
     """The HTTP servers have no authentication yet, so they listen only on this machine."""
     if host not in LOOPBACK:
-        err.print(f"[red]error:[/red] refusing to listen on {host!r}: DAKC's HTTP servers have no authentication yet, "
+        err.print(f"[red]error:[/red] refusing to listen on {escape(repr(host))}: DAKC's HTTP servers have no authentication yet, "
                   "so they only bind to this machine (127.0.0.1, localhost or ::1). A read-only API still exposes "
                   "everything in the knowledge base.")
         raise typer.Exit(2)
@@ -55,17 +56,20 @@ def _errors() -> Iterator[None]:
     try:
         yield
     except CompileFailed as exc:
-        err.print(f"[red]compilation failed:[/red] {exc}")
+        err.print(f"[red]compilation failed:[/red] {escape(str(exc))}")
         err.print(f"previous valid compilation preserved: {'yes' if exc.preserved else '[red]NO[/red]'} (HEAD = build {exc.head})")
         if exc.projection and exc.projection.get("repaired"):
             for line in projection_lines(exc.projection):
                 err.print(line, markup=False, highlight=False)
         raise typer.Exit(1) from exc
     except BuildLocked as exc:
-        err.print(f"[red]error:[/red] {exc}")
+        err.print(f"[red]error:[/red] {escape(str(exc))}")
         raise typer.Exit(3) from exc
     except DakcError as exc:
-        err.print(f"[red]error:[/red] {exc}")
+        err.print(f"[red]error:[/red] {escape(str(exc))}")
+        raise typer.Exit(2) from exc
+    except ProviderError as exc:  # a misconfigured provider ("[provider.openrouter] needs a model")
+        err.print(f"[red]error:[/red] {escape(str(exc))}")
         raise typer.Exit(2) from exc
 
 
@@ -84,14 +88,14 @@ def _emit_json(obj) -> None:
 def _print_publications(pubs: list[dict]) -> None:
     for p in pubs:
         if p.get("error"):
-            console.print(f"[red]Publisher {p['name']} ({p['kind']}) failed[/red]: {p['error']}. "
+            console.print(f"[red]Publisher {escape(p['name'])} ({escape(p['kind'])}) failed[/red]: {escape(str(p['error']))}. "
                           f"{p['pending']} change(s) still pending; `dakc publish` retries.")
         elif p.get("dry_run"):
-            console.print(f"Publisher {p['name']} ({p['kind']}): {p['pending']} change(s) pending")
+            console.print(f"Publisher {escape(p['name'])} ({escape(p['kind'])}): {p['pending']} change(s) pending")
         elif p["upserted"] or p["deleted"]:
-            console.print(f"Published to {p['name']} ({p['kind']}): {p['upserted']} upserted, {p['deleted']} deleted")
+            console.print(f"Published to {escape(p['name'])} ({escape(p['kind'])}): {p['upserted']} upserted, {p['deleted']} deleted")
         else:
-            console.print(f"Publisher {p['name']} ({p['kind']}): up to date")
+            console.print(f"Publisher {escape(p['name'])} ({escape(p['kind'])}): up to date")
 
 
 def _print_report(report, as_json: bool) -> None:
@@ -135,8 +139,9 @@ def init(
     """Create dakc.toml in a workspace."""
     existed = (workspace / CONFIG_NAME).exists()
     ws = Workspace.init(workspace, source_dir=source, provider=provider, output_dir=output)
-    console.print(f"{'Using existing' if existed else 'Created'} {ws.root / CONFIG_NAME}")
-    console.print(f"  sources: {ws.source_root}\n  output:  {ws.output_root}\n  provider: {ws.config.provider}")
+    console.print(f"{'Using existing' if existed else 'Created'} {escape(str(ws.root / CONFIG_NAME))}")
+    console.print(f"  sources: {escape(str(ws.source_root))}\n  output:  {escape(str(ws.output_root))}\n"
+                  f"  provider: {escape(ws.config.provider)}")
 
 
 @app.command()
@@ -166,19 +171,19 @@ def check(
     if as_json:
         _emit_json(ch.to_dict())
         return
-    console.print(f"Source root: {ch.root}")
+    console.print(f"Source root: {escape(str(ch.root))}")
     console.print(f"New sources:       {len(ch.new)}")
     for p in ch.new:
-        console.print(f"  [green]+[/green] {p}")
+        console.print(f"  [green]+[/green] {escape(str(p))}")
     console.print(f"Modified sources:  {len(ch.modified)}")
     for p in ch.modified:
-        console.print(f"  [yellow]~[/yellow] {p}")
+        console.print(f"  [yellow]~[/yellow] {escape(str(p))}")
     console.print(f"Deleted sources:   {len(ch.deleted)}")
     for p in ch.deleted:
-        console.print(f"  [red]-[/red] {p}")
+        console.print(f"  [red]-[/red] {escape(str(p))}")
     console.print(f"Renamed sources:   {len(ch.renamed)}")
     for o, n in ch.renamed:
-        console.print(f"  [cyan]>[/cyan] {o} -> {n}")
+        console.print(f"  [cyan]>[/cyan] {escape(str(o))} -> {escape(str(n))}")
     console.print(f"Unchanged sources: {ch.unchanged}")
     if ch.duplicates:
         console.print(f"Identical content at several paths: {len(ch.duplicates)} group(s) (extraction is shared)")
@@ -237,11 +242,11 @@ def graph(
                 console.print(e)
                 return
             d = kb.downstream(source)
-            tree = Tree(f"[bold]{d.root}[/bold]  {d.title}")
+            tree = Tree(f"[bold]{escape(d.root)}[/bold]  {escape(str(d.title))}")
             for kind, items in d.by_kind.items():
                 branch = tree.add(f"{kind} ({len(items)})")
                 for a in items[:limit]:
-                    branch.add(f"{a.id}  [dim]{a.title[:70]}[/dim]")
+                    branch.add(f"{escape(a.id)}  [dim]{escape(str(a.title)[:70])}[/dim]")
                 if len(items) > limit:
                     branch.add(f"[dim]… {len(items) - limit} more[/dim]")
             console.print(tree)
@@ -249,7 +254,7 @@ def graph(
         text = kb.export_graph(fmt, around=source)
     if output:
         output.write_text(text, encoding="utf-8")
-        console.print(f"wrote {output}")
+        console.print(f"wrote {escape(str(output))}")
     else:
         sys.stdout.write(text)
 
@@ -271,26 +276,26 @@ def explain_cmd(
     if as_json:
         _emit_json(exp.to_dict())
         return
-    console.print(f"Artifact: [bold]{exp.id}[/bold]  ({exp.kind})")
-    console.print(f"Title:    {exp.title}")
+    console.print(f"Artifact: [bold]{escape(exp.id)}[/bold]  ({exp.kind})")
+    console.print(f"Title:    {escape(str(exp.title))}")
     if exp.version:
-        console.print(f"Version:  {exp.version}")
+        console.print(f"Version:  {escape(str(exp.version))}")
     console.print("\nDepends on:")
     for d in exp.depends_on[:limit]:
-        console.print(f"  - {d['id']}  [dim]{d['edge']}: {d['title'][:70]}[/dim]")
+        console.print(f"  - {escape(d['id'])}  [dim]{escape(str(d['edge']))}: {escape(str(d['title'])[:70])}[/dim]")
     if len(exp.depends_on) > limit:
         console.print(f"  … {len(exp.depends_on) - limit} more")
     if exp.upstream_sources and exp.kind != "source":
         console.print("\nUpstream sources:")
         for s in exp.upstream_sources[:limit]:
-            console.print(f"  - {s['id']}  [dim]{s['path']}[/dim]")
+            console.print(f"  - {escape(s['id'])}  [dim]{escape(s['path'])}[/dim]")
         if len(exp.upstream_sources) > limit:
             console.print(f"  … {len(exp.upstream_sources) - limit} more")
     if exp.upstream_counts:
         console.print("  upstream totals: " + ", ".join(f"{k} {v}" for k, v in sorted(exp.upstream_counts.items(), key=lambda kv: _layer(kv[0]))))
     console.print("\nDependents:")
     for d in exp.dependents[:limit]:
-        console.print(f"  - {d['id']}  [dim]{d['edge']}[/dim]")
+        console.print(f"  - {escape(d['id'])}  [dim]{escape(str(d['edge']))}[/dim]")
     if exp.downstream_counts:
         console.print("  downstream totals: " + ", ".join(f"{k} {v}" for k, v in sorted(exp.downstream_counts.items(), key=lambda kv: _layer(kv[0]))))
     if exp.last_changed_build:
@@ -300,7 +305,7 @@ def explain_cmd(
     colour = {"VALID": "green", "STALE": "yellow", "DELETED": "red"}.get(exp.status, "white")
     console.print(f"\nStatus:\n  [{colour}]{exp.status}[/{colour}]")
     for r in exp.reasons:
-        console.print(f"  - {r}")
+        console.print(f"  - {escape(r)}")
 
 
 def _refs_note(refs: list[str]) -> str:
@@ -323,31 +328,32 @@ def trace(
         _emit_json(t.to_dict())
         return
     if isinstance(t, ClaimTrace):
-        console.print(f"Claim: [bold]{t.claim_id}[/bold]\n  {t.text}")
+        console.print(f"Claim: [bold]{escape(t.claim_id)}[/bold]\n  {escape(t.text)}")
         for e in t.evidence:
-            console.print(f"  <- {e.source_path} @ {e.source_raw_hash} (registered in build {e.source_version_build}), {e.passage_id}")
+            console.print(f"  <- {escape(e.source_path)} @ {e.source_raw_hash} (registered in build {e.source_version_build}), "
+                          f"{escape(e.passage_id)}")
             for s, refs in zip(e.sentences, e.refs or [[]] * len(e.sentences)):
-                console.print(f"       [dim]\"{s}\"[/dim]" + _refs_note(refs))
+                console.print(f"       [dim]\"{escape(s)}\"[/dim]" + _refs_note(refs))
         return
-    console.print(f"Page: [bold]{t.page_id}[/bold]  ({t.title})\n\nGenerated sentences:")
+    console.print(f"Page: [bold]{escape(t.page_id)}[/bold]  ({escape(str(t.title))})\n\nGenerated sentences:")
     for i, s in enumerate(t.sentences, 1):
-        tag = ("-> " + ", ".join(s.cites)) if s.cites else "[yellow]uncited[/yellow]"
-        bad = f"  [red]invalid: {', '.join(s.invalid)}[/red]" if s.invalid else ""
-        console.print(f"  {i}. {s.sentence[:110]}  {tag}{bad}")
+        tag = escape("-> " + ", ".join(s.cites)) if s.cites else "[yellow]uncited[/yellow]"
+        bad = f"  [red]invalid: {escape(', '.join(s.invalid))}[/red]" if s.invalid else ""
+        console.print(f"  {i}. {escape(s.sentence[:110])}  {tag}{bad}")
     console.print("\nClaims:")
     for c in t.claims:
-        console.print(f"  {c.ref}  {c.claim_id}  {c.text[:100]}")
+        console.print(f"  {escape(c.ref)}  {escape(c.claim_id)}  {escape(c.text[:100])}")
         for e in c.evidence:
-            console.print(f"       <- {e.source_path} @ {e.source_raw_hash} (build {e.source_version_build}), {e.passage_id}"
-                          + (f", section '{e.heading}'" if e.heading else ""))
+            console.print(f"       <- {escape(e.source_path)} @ {e.source_raw_hash} (build {e.source_version_build}), {escape(e.passage_id)}"
+                          + (f", section '{escape(e.heading)}'" if e.heading else ""))
             for s, refs in zip(e.sentences, e.refs or [[]] * len(e.sentences)):
-                console.print(f"          [dim]\"{s[:140]}\"[/dim]" + _refs_note(refs))
+                console.print(f"          [dim]\"{escape(s[:140])}\"[/dim]" + _refs_note(refs))
     n = len(t.sentences)
     console.print(f"\n{n - len(t.uncited)} of {n} displayed sentences cite a claim; {len(t.invalid_markers)} invalid citation marker(s).")
     if t.dropped:
         console.print(f"Removed by strict provenance ({len(t.dropped)}):")
         for d in t.dropped[:10]:
-            console.print(f"  [dim]- {d[:140]}[/dim]")
+            console.print(f"  [dim]- {escape(d[:140])}[/dim]")
 
 
 @app.command()
@@ -365,7 +371,7 @@ def duplicates(
         return
     console.print(f"{len(pairs)} likely duplicate pair(s) among {n_claims} claims (deterministic, conservative; nothing is merged):")
     for p in pairs[:limit]:
-        console.print(f"  - {p.a_text}\n    {p.b_text}")
+        console.print(f"  - {escape(p.a_text)}\n    {escape(p.b_text)}")
 
 
 @app.command()
@@ -387,10 +393,10 @@ def aliases(
     console.print(f"{len(groups)} group(s) of entity names that likely mean the same thing. Nothing is merged: "
                   "check them, then add the lines you agree with to dakc.toml and compile.\n")
     for g in groups:
-        console.print(f"[dim]# {g.reason}[/dim]")
+        console.print(f"[dim]# {escape(g.reason)}[/dim]")
         for n in g.names:
             console.print(f'"{n}" = "{g.canonical}"', markup=False, highlight=False)
-    console.print(f"\n[dim]Paste under [aliases]; {len(as_toml(groups).splitlines()) - 1} line(s) in all.[/dim]")
+    console.print(f"\n[dim]Paste under \\[aliases]; {len(as_toml(groups).splitlines()) - 1} line(s) in all.[/dim]")
 
 
 @app.command()
@@ -476,11 +482,11 @@ def _show_conflict(c, as_json: bool) -> None:
     console.print(f"{'About:   ' if c.kind == 'possible' else 'Property:'} {escape(c.property)}")
     console.print(f"Why:      {escape(c.reason)}")
     for v in c.values:
-        console.print(f"\n[bold]{v.value}[/bold]")
+        console.print(f"\n[bold]{escape(str(v.value))}[/bold]")
         for loc in v.locations:
             heading = re.sub(r"\s*\{\s*#[^}]*\}?", "", loc.heading)  # mkdocs anchors: "Title { #id }"
             heading = heading if len(heading) <= 70 else "…" + heading[-69:]
-            console.print(f"  {loc.path}" + (f":{loc.line}" if loc.line else "")
+            console.print(f"  {escape(loc.path)}" + (f":{loc.line}" if loc.line else "")
                           + f"  [dim]{escape(heading)}  ({escape(loc.scope)})[/dim]")
             console.print(f"    \"{escape(loc.evidence or loc.sentence)}\"")
             if loc.evidence and loc.evidence.strip() != loc.sentence.strip():
@@ -488,7 +494,7 @@ def _show_conflict(c, as_json: bool) -> None:
     if c.affected:
         console.print("\nBuilt from these claims:")
         for kind, items in c.affected.items():
-            names = ", ".join(a.title for a in items[:8]) + (f" … {len(items) - 8} more" if len(items) > 8 else "")
+            names = escape(", ".join(str(a.title) for a in items[:8])) + (f" … {len(items) - 8} more" if len(items) > 8 else "")
             console.print(f"  {kind} ({len(items)}): {names}")
     if c.accepted is not None:
         console.print(f"\nAccepted in dakc.toml: {escape(c.accepted or '(no reason given)')}")
@@ -508,7 +514,8 @@ def status(workspace: WS = Path("."), as_json: JSON = False) -> None:
     if as_json:
         _emit_json(st.to_dict())
         return
-    console.print(f"Workspace: {st.workspace}\nSources:   {st.source_root}\nProvider:  {st.provider}\nHEAD:      build {st.head or '-'}")
+    console.print(f"Workspace: {escape(str(st.workspace))}\nSources:   {escape(str(st.source_root))}\n"
+                  f"Provider:  {escape(str(st.provider))}\nHEAD:      build {st.head or '-'}")
     console.print("Artifacts: " + ", ".join(f"{k} {v}" for k, v in sorted(st.counts.items(), key=lambda kv: _layer(kv[0]))))
     if st.conflicts_open:
         console.print(f"[red]Conflicts[/red]: {st.conflicts_open} open (`dakc conflicts`)")
@@ -518,7 +525,7 @@ def status(workspace: WS = Path("."), as_json: JSON = False) -> None:
         console.print("[green]Up to date[/green]: no source changes since HEAD.")
         return
     if any(st.source_changes[k] for k in ("new", "modified", "deleted", "renamed")):
-        console.print(f"[yellow]Stale[/yellow]: {st.source_changes}")
+        console.print(f"[yellow]Stale[/yellow]: {escape(str(st.source_changes))}")
         if st.stale:
             console.print("  artifacts downstream of changed sources: " + ", ".join(f"{k} {v}" for k, v in st.stale.items()))
         if st.new_sources:
@@ -544,7 +551,7 @@ def builds(workspace: WS = Path("."), limit: Annotated[int, typer.Option()] = 20
         t.add_row(
             f"{b.id}{' (HEAD)' if b.id == head else ''}", b.strategy, b.status, b.finished_at or "-",
             str(s.get("usage", {}).get("llm_calls", "")), str(s.get("changes", {}).get("artifact_versions_written", "")),
-            (b.error or "").split(": ", 1)[-1][:40],
+            escape((b.error or "").split(": ", 1)[-1][:40]),
         )
     console.print(t)
 
@@ -567,7 +574,7 @@ def diff(
         console.print(f"[bold]{kind}[/bold]: {len(items)}")
         for aid, change in items[:limit]:
             mark = {"created": "[green]+[/green]", "deleted": "[red]-[/red]", "updated": "[yellow]~[/yellow]"}[change]
-            console.print(f"  {mark} {aid}")
+            console.print(f"  {mark} {escape(aid)}")
         if len(items) > limit:
             console.print(f"  … {len(items) - limit} more")
     if not d.changes:
@@ -584,7 +591,8 @@ def sources(workspace: WS = Path("."), as_json: JSON = False) -> None:
         return
     table = Table("Source", "Type", "Prefix", "Location", "Documents", "Capabilities")
     for i in infos:
-        table.add_row(i.name, i.type, i.prefix or "(none)", i.location, str(i.documents), ", ".join(i.capabilities) or "-")
+        table.add_row(*(escape(str(x)) for x in (i.name, i.type, i.prefix or "(none)", i.location, i.documents,
+                                                  ", ".join(i.capabilities) or "-")))
     console.print(table)
 
 
@@ -671,7 +679,7 @@ def verify(
     for name, passed in res.checks.items():
         console.print(f"{'[green]PASS[/green]' if passed else '[red]FAIL[/red]'}  {name}")
         for p in res.problems.get(name, [])[:5]:
-            console.print(f"        {p}")
+            console.print(f"        {escape(str(p))}")
     cov = res.metrics.get("citation_coverage")
     if cov:
         console.print(f"INFO  {cov['cited']} of {cov['sentences']} generated page sentences cite a claim "
@@ -681,7 +689,7 @@ def verify(
         what = "content and structure" if detail.get("content_compared") else "structure (sources/passages)"
         console.print(f"{'[green]PASS[/green]' if res.equal_to_full_rebuild else '[red]FAIL[/red]'}  equal to a full rebuild ({what})")
         if not res.equal_to_full_rebuild:
-            console.print(f"        {detail.get('by_kind')}")
+            console.print(f"        {escape(str(detail.get('by_kind')))}")
     raise typer.Exit(0 if res.ok else 1)
 
 
@@ -829,7 +837,7 @@ def watch(
         for root in roots:
             obs.schedule(Handler(), str(root), recursive=True)
         obs.start()
-        console.print(f"Watching {', '.join(map(str, roots))} (Ctrl-C to stop). "
+        console.print(f"Watching {escape(', '.join(map(str, roots)))} (Ctrl-C to stop). "
                       "Other kinds of source are checked whenever a compile runs.")
         build(kb)
         try:
